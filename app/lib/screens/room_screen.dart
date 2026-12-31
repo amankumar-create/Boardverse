@@ -14,6 +14,25 @@ class RoomScreen extends StatefulWidget {
 
 class _RoomScreenState extends State<RoomScreen> {
   final chatInput = TextEditingController();
+  final chatScroll = ScrollController();
+  int _seenChatCount = 0;
+
+  @override
+  void dispose() {
+    chatInput.dispose();
+    chatScroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollChatToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (chatScroll.hasClients) {
+        chatScroll.animateTo(chatScroll.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 250),
+            curve: Curves.easeOut);
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +50,10 @@ class _RoomScreenState extends State<RoomScreen> {
       );
     }
 
+    if (state.chat.length != _seenChatCount) {
+      _seenChatCount = state.chat.length;
+      _scrollChatToBottom();
+    }
     final renderer = gameRenderers[room.gameId] ?? unknownGameRenderer;
     final iAmHost = room.hostId == me.id;
     final winnerSeat = room.winnerId == null
@@ -71,6 +94,27 @@ class _RoomScreenState extends State<RoomScreen> {
             ],
           ),
         ),
+        if (!state.wsConnected) ...[
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: const Color(0xFF2A1A00),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: const Color(0xFFFFB020)),
+            ),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Color(0xFFFFB020))),
+              SizedBox(width: 8),
+              Text('Reconnecting… chat will send once you are back.',
+                  style: TextStyle(color: Color(0xFFFFB020))),
+            ]),
+          ),
+        ],
         const SizedBox(height: 12),
         Wrap(
           spacing: 8,
@@ -173,21 +217,43 @@ class _RoomScreenState extends State<RoomScreen> {
                     style:
                         TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
                 const SizedBox(height: 8),
-                if (state.chat.isEmpty)
-                  const Text('No messages yet. Say gg 👋',
-                      style: TextStyle(color: muted)),
-                ...state.chat.map((m) => Padding(
-                      padding: const EdgeInsets.only(bottom: 5),
-                      child: RichText(
-                        text: TextSpan(children: [
-                          TextSpan(
-                              text: '${m.fromName}: ',
-                              style: const TextStyle(
-                                  color: lime, fontWeight: FontWeight.w800)),
-                          TextSpan(text: m.text),
-                        ]),
-                      ),
-                    )),
+                SizedBox(
+                  height: 180,
+                  child: state.chat.isEmpty
+                      ? const Align(
+                          alignment: Alignment.topLeft,
+                          child: Text('No messages yet. Say gg 👋',
+                              style: TextStyle(color: muted)))
+                      : ListView.builder(
+                          controller: chatScroll,
+                          itemCount: state.chat.length,
+                          itemBuilder: (context, i) {
+                            final m = state.chat[i];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 5),
+                              child: RichText(
+                                text: TextSpan(children: [
+                                  TextSpan(
+                                      text: '${m.fromName}: ',
+                                      style: const TextStyle(
+                                          color: lime,
+                                          fontWeight: FontWeight.w800)),
+                                  TextSpan(
+                                      text: m.text,
+                                      style: m.pending
+                                          ? const TextStyle(color: muted)
+                                          : null),
+                                  if (m.pending)
+                                    const TextSpan(
+                                        text: '  (sending…)',
+                                        style: TextStyle(
+                                            color: muted, fontSize: 11)),
+                                ]),
+                              ),
+                            );
+                          },
+                        ),
+                ),
                 const SizedBox(height: 8),
                 Row(children: [
                   Expanded(

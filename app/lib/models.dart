@@ -127,5 +127,7 @@ class Post {
 class ChatMessage {
   final String fromName;
   final String text;
-  ChatMessage(this.fromName, this.text);
+  final String? fromId;
+  bool pending; // optimistic own message awaiting server echo
+  ChatMessage(this.fromName, this.text, {this.fromId, this.pending = false});
 }

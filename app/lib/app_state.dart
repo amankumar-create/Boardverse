@@ -30,6 +30,17 @@ class AppState extends ChangeNotifier {
   String? lastError;
   WebSocketChannel? _channel;
   StreamSubscription? _sub;
+  Timer? _reconnectTimer;
+  Timer? _pingTimer;
+  int _reconnectAttempts = 0;
+  bool _wantConnection = false;
+  // True between tapping create/join and the ROOM_UPDATE that enters us:
+  // lets us adopt a room whose code differs from the previous currentRoom.
+  bool _enteringRoom = false;
+  // Create/join tapped while the socket was down; sent on next WELCOME.
+  Map<String, dynamic>? _pendingRoomAction;
+  // Chat texts queued while offline, flushed after rejoining on reconnect.
+  final List<String> _pendingChat = [];
 
   // ---------- auth ----------
   Future<void> login(String username, String password) async {
@@ -51,6 +62,8 @@ class AppState extends ChangeNotifier {
   void _onAuth(dynamic data) {
     api.token = data['token'] as String;
     me = User.fromJson(Map<String, dynamic>.from(data['user'] as Map));
+    _wantConnection = true;
+    _reconnectAttempts = 0;
     _connectWs();
     refreshLobby();
     refreshFeed();
@@ -58,11 +71,18 @@ class AppState extends ChangeNotifier {
   }
 
   void logout() {
+    _wantConnection = false;
+    _reconnectTimer?.cancel();
+    _pingTimer?.cancel();
     _sub?.cancel();
     _channel?.sink.close();
+    _channel = null;
     api.token = null;
     me = null;
     currentRoom = null;
+    _enteringRoom = false;
+    _pendingRoomAction = null;
+    _pendingChat.clear();
     chat.clear();
     wsConnected = false;
     notifyListeners();
@@ -70,32 +90,77 @@ class AppState extends ChangeNotifier {
 
   // ---------- websocket ----------
   void _connectWs() {
+    if (!_wantConnection || api.token == null) return;
+    _reconnectTimer?.cancel();
+    _pingTimer?.cancel();
     _sub?.cancel();
     _channel?.sink.close();
     _channel = WebSocketChannel.connect(
         Uri.parse('$wsUrl?token=${Uri.encodeComponent(api.token!)}'));
     _sub = _channel!.stream.listen(
       (raw) => _onWsMessage(jsonDecode(raw as String) as Map<String, dynamic>),
-      onDone: () {
-        wsConnected = false;
-        notifyListeners();
-      },
-      onError: (_) {
-        wsConnected = false;
-        notifyListeners();
-      },
+      onDone: _onWsDropped,
+      onError: (_) => _onWsDropped(),
     );
   }
 
-  void _send(Map<String, dynamic> message) {
-    _channel?.sink.add(jsonEncode(message));
+  /// Socket died (Render sleep/restart, mobile browser backgrounding, ...).
+  /// Keep retrying with backoff while logged in instead of going dark.
+  void _onWsDropped() {
+    wsConnected = false;
+    // Chat sent into a dying socket may never have arrived: requeue any
+    // still-pending own messages so they flush after reconnect.
+    for (final m in chat) {
+      if (m.pending && m.fromId == me?.id && !_pendingChat.contains(m.text)) {
+        _pendingChat.add(m.text);
+      }
+    }
+    _pingTimer?.cancel();
+    notifyListeners();
+    if (!_wantConnection || me == null) return;
+    if (_reconnectTimer?.isActive ?? false) return;
+    final delaySeconds = _reconnectAttempts >= 5
+        ? 30
+        : 1 << _reconnectAttempts; // 1, 2, 4, 8, 16, then 30s
+    _reconnectAttempts++;
+    _reconnectTimer = Timer(Duration(seconds: delaySeconds), _connectWs);
+  }
+
+  bool _send(Map<String, dynamic> message) {
+    if (_channel == null) return false;
+    try {
+      _channel!.sink.add(jsonEncode(message));
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _onWsMessage(Map<String, dynamic> msg) {
     switch (msg['type']) {
       case 'WELCOME':
         wsConnected = true;
+        _reconnectAttempts = 0;
         online = ((msg['online'] as List?) ?? []).map((e) => '$e').toSet();
+        // Keepalive so proxies/Render don't idle-kill the socket.
+        _pingTimer?.cancel();
+        _pingTimer = Timer.periodic(const Duration(seconds: 25),
+            (_) => _send({'type': 'PING'}));
+        // Resume where we left off: rejoin our room (server rejoin is
+        // idempotent for an existing seat), or run the create/join that
+        // was tapped while offline, then flush queued chat.
+        if (_pendingRoomAction != null) {
+          _send(_pendingRoomAction!);
+          _pendingRoomAction = null;
+        } else if (currentRoom != null) {
+          _send({'type': 'JOIN_ROOM', 'code': currentRoom!.code});
+        }
+        if (currentRoom != null && _pendingChat.isNotEmpty) {
+          for (final text in _pendingChat) {
+            _send({'type': 'CHAT', 'code': currentRoom!.code, 'text': text});
+          }
+          _pendingChat.clear();
+        }
         break;
       case 'PRESENCE':
         online = ((msg['online'] as List?) ?? []).map((e) => '$e').toSet();
@@ -108,16 +173,30 @@ class AppState extends ChangeNotifier {
       case 'ROOM_UPDATE':
         final room =
             Room.fromJson(Map<String, dynamic>.from(msg['room'] as Map));
-        // Only adopt updates for the room we're in (or entering).
-        if (currentRoom == null || currentRoom!.code == room.code) {
+        // Adopt updates for the room we're in, or the one we're entering
+        // via create/join (its code differs from any previous room).
+        if (_enteringRoom ||
+            currentRoom == null ||
+            currentRoom!.code == room.code) {
           if (currentRoom?.code != room.code) chat.clear();
           currentRoom = room;
+          _enteringRoom = false;
         }
         break;
       case 'CHAT':
+        // Ignore chat for a room we already left.
+        if (currentRoom != null && msg['code'] != currentRoom!.code) break;
         final from = Map<String, dynamic>.from(msg['from'] as Map);
-        chat.add(ChatMessage(
-            from['displayName'] as String? ?? '?', msg['text'] as String));
+        final text = msg['text'] as String;
+        // Server echo of our optimistic message: mark it sent, don't dup.
+        final pending = chat.indexWhere(
+            (m) => m.pending && m.fromId == me?.id && m.text == text);
+        if (pending >= 0) {
+          chat[pending].pending = false;
+        } else {
+          chat.add(ChatMessage(from['displayName'] as String? ?? '?', text,
+              fromId: '${from['id']}'));
+        }
         break;
       case 'FEED_POST':
         final post =
@@ -127,6 +206,7 @@ class AppState extends ChangeNotifier {
         break;
       case 'ERROR':
         lastError = msg['message'] as String?;
+        _enteringRoom = false;
         break;
     }
     notifyListeners();
@@ -153,12 +233,18 @@ class AppState extends ChangeNotifier {
 
   void createRoom(String gameId, {required bool vsBot}) {
     chat.clear();
-    _send({'type': 'CREATE_ROOM', 'gameId': gameId, 'vsBot': vsBot});
+    _pendingChat.clear();
+    _enteringRoom = true;
+    final action = {'type': 'CREATE_ROOM', 'gameId': gameId, 'vsBot': vsBot};
+    if (!wsConnected || !_send(action)) _pendingRoomAction = action;
   }
 
   void joinRoom(String code) {
     chat.clear();
-    _send({'type': 'JOIN_ROOM', 'code': code.trim().toUpperCase()});
+    _pendingChat.clear();
+    _enteringRoom = true;
+    final action = {'type': 'JOIN_ROOM', 'code': code.trim().toUpperCase()};
+    if (!wsConnected || !_send(action)) _pendingRoomAction = action;
   }
 
   void startGame() {
@@ -174,9 +260,17 @@ class AppState extends ChangeNotifier {
   }
 
   void sendChat(String text) {
-    if (currentRoom != null && text.trim().isNotEmpty) {
-      _send({'type': 'CHAT', 'code': currentRoom!.code, 'text': text.trim()});
+    final trimmed = text.trim();
+    if (currentRoom == null || trimmed.isEmpty || me == null) return;
+    // Optimistic echo so the message never silently vanishes; the server
+    // echo flips `pending` off. While offline it queues for reconnect.
+    chat.add(ChatMessage(me!.displayName, trimmed,
+        fromId: me!.id, pending: true));
+    if (!wsConnected ||
+        !_send({'type': 'CHAT', 'code': currentRoom!.code, 'text': trimmed})) {
+      _pendingChat.add(trimmed);
     }
+    notifyListeners();
   }
 
   void leaveRoom() {
@@ -184,6 +278,9 @@ class AppState extends ChangeNotifier {
       _send({'type': 'LEAVE_ROOM', 'code': currentRoom!.code});
     }
     currentRoom = null;
+    _enteringRoom = false;
+    _pendingRoomAction = null;
+    _pendingChat.clear();
     chat.clear();
     notifyListeners();
   }
