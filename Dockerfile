@@ -10,7 +10,7 @@ WORKDIR /app
 COPY app/pubspec.yaml app/pubspec.lock* ./
 RUN flutter pub get
 COPY app/ ./
-RUN flutter build web --release
+RUN flutter build web --release --pwa-strategy=none
 
 # ---------- Stage 2: Spring Boot jar (with Flutter web as static resources) ----------
 FROM maven:3.9-eclipse-temurin-21 AS java-build

@@ -3,7 +3,7 @@
 # so `mvn spring-boot:run` serves frontend + API + WebSocket on one port.
 set -euo pipefail
 cd "$(dirname "$0")"
-(cd app && flutter build web --release)
+(cd app && flutter build web --release --pwa-strategy=none)
 rm -rf src/main/resources/static
 mkdir -p src/main/resources/static
 cp -r app/build/web/. src/main/resources/static/
