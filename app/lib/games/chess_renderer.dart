@@ -13,7 +13,12 @@ Widget chessRenderer(BuildContext context, Room room, String myUserId,
     _ChessBoard(room: room, myUserId: myUserId, sendMove: sendMove);
 
 const _glyphs = {
-  'k': '♚', 'q': '♛', 'r': '♜', 'b': '♝', 'n': '♞', 'p': '♟',
+  'k': '♚',
+  'q': '♛',
+  'r': '♜',
+  'b': '♝',
+  'n': '♞',
+  'p': '♟',
 };
 const _values = {'p': 1, 'n': 3, 'b': 3, 'r': 5, 'q': 9, 'k': 0};
 
@@ -28,17 +33,104 @@ class _ChessBoard extends StatefulWidget {
   State<_ChessBoard> createState() => _ChessBoardState();
 }
 
-class _ChessBoardState extends State<_ChessBoard> {
+/// One piece sliding from [from] to [to] during a move animation.
+class _Slider {
+  final String piece;
+  final String from;
+  final String to;
+  const _Slider(this.piece, this.from, this.to);
+}
+
+class _ChessBoardState extends State<_ChessBoard>
+    with SingleTickerProviderStateMixin {
   String? _selected;
+
+  // Move animation: pieces slide in an overlay above the static grid.
+  late final AnimationController _anim = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 300),
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        setState(() {
+          _sliders = const [];
+          _victim = null;
+        });
+      }
+    });
+  List<_Slider> _sliders = const [];
+  ({String piece, String square})? _victim;
+
+  @override
+  void dispose() {
+    _anim.dispose();
+    super.dispose();
+  }
+
+  static String _placement(String? fen) => (fen ?? '').split(' ').first;
 
   @override
   void didUpdateWidget(_ChessBoard old) {
     super.didUpdateWidget(old);
-    // New position arrived (opponent/bot moved, or our move landed): the old
-    // selection no longer means anything.
-    if (old.room.state?['fen'] != widget.room.state?['fen']) {
-      _selected = null;
+    final oldFen = old.room.state?['fen'] as String?;
+    final newFen = widget.room.state?['fen'] as String?;
+    if (_placement(oldFen) == _placement(newFen)) return;
+    // New position arrived: the old selection no longer means anything.
+    _selected = null;
+    _maybeAnimate(old, oldFen, newFen);
+  }
+
+  /// Starts a slide animation if this update is exactly one move from the
+  /// previously shown position. Skips first load, room change, multi-move
+  /// jumps (reconnect catch-up) and optimistic rollback (source square is
+  /// empty in the optimistic position, so no slider is found).
+  void _maybeAnimate(_ChessBoard old, String? oldFen, String? newFen) {
+    if (old.room.code != widget.room.code) return;
+    if (oldFen == null || oldFen.isEmpty || newFen == null) return;
+    final oldMoves = (old.room.state?['moves'] as List?)?.length;
+    final newMoves = (widget.room.state?['moves'] as List?)?.length;
+    if (oldMoves != null && newMoves != null && newMoves - oldMoves != 1) {
+      // Optimistic state may not append to moves; only reject clear jumps.
+      if (newMoves - oldMoves > 1) return;
     }
+    final lastMove = widget.room.state?['lastMove'] as Map?;
+    final from = lastMove?['from'] as String?;
+    final to = lastMove?['to'] as String?;
+    if (from == null || to == null || from == to) return;
+    final oldPieces = _pieces(oldFen);
+    final newPieces = _pieces(newFen);
+    final moving = oldPieces[from];
+    final landed = newPieces[to];
+    if (moving == null || landed == null) return;
+    if (_isMine(moving, true) != _isMine(landed, true)) return;
+
+    final sliders = [_Slider(moving, from, to)];
+    ({String piece, String square})? victim;
+    final captured = oldPieces[to];
+    if (captured != null && _isMine(captured, true) != _isMine(moving, true)) {
+      victim = (piece: captured, square: to);
+    }
+    final fromFile = from.codeUnitAt(0) - 97;
+    final toFile = to.codeUnitAt(0) - 97;
+    if (moving.toLowerCase() == 'k' && (toFile - fromFile).abs() == 2) {
+      // Castling: rook swings over the king.
+      final rank = from[1];
+      final rookFrom = toFile > fromFile ? 'h$rank' : 'a$rank';
+      final rookTo = toFile > fromFile ? 'f$rank' : 'd$rank';
+      final rook = oldPieces[rookFrom];
+      if (rook != null) sliders.add(_Slider(rook, rookFrom, rookTo));
+    } else if (moving.toLowerCase() == 'p' &&
+        fromFile != toFile &&
+        captured == null) {
+      // En passant: victim pawn sits beside the mover's origin.
+      final victimSquare = '${to[0]}${from[1]}';
+      final pawn = oldPieces[victimSquare];
+      if (pawn != null) victim = (piece: pawn, square: victimSquare);
+    }
+    _sliders = sliders;
+    _victim = victim;
+    // Restart even if a previous slide is mid-flight (rapid bot reply):
+    // the static grid already shows the newest position underneath.
+    _anim.forward(from: 0);
   }
 
   /// square name ("e4") -> piece char (uppercase = White), from FEN.
@@ -90,8 +182,7 @@ class _ChessBoardState extends State<_ChessBoard> {
         if (dests.any((d) => d['promotion'] != null)) {
           final promo = await _promotionPicker(iAmWhite);
           if (promo == null || !mounted) return;
-          widget.sendMove(
-              {'from': selected, 'to': square, 'promotion': promo});
+          widget.sendMove({'from': selected, 'to': square, 'promotion': promo});
         } else {
           widget.sendMove({'from': selected, 'to': square});
         }
@@ -139,10 +230,40 @@ class _ChessBoardState extends State<_ChessBoard> {
     );
   }
 
+  Widget _pieceGlyph(String piece, {double opacity = 1, double scale = 1}) {
+    return Opacity(
+      opacity: opacity,
+      child: Transform.scale(
+        scale: scale,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            _glyphs[piece.toLowerCase()]!,
+            style: TextStyle(
+              fontSize: 40,
+              height: 1,
+              color: piece == piece.toUpperCase()
+                  ? Colors.white
+                  : const Color(0xFF111111),
+              shadows: [
+                Shadow(
+                  color: piece == piece.toUpperCase()
+                      ? Colors.black
+                      : Colors.white70,
+                  blurRadius: 2,
+                  offset: const Offset(0, 1),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _capturedRow(String label, List<String> captured, int materialDiff) {
-    final sorted = [...captured]
-      ..sort((a, b) => (_values[b.toLowerCase()] ?? 0)
-          .compareTo(_values[a.toLowerCase()] ?? 0));
+    final sorted = [...captured]..sort((a, b) => (_values[b.toLowerCase()] ?? 0)
+        .compareTo(_values[a.toLowerCase()] ?? 0));
     return Row(
       children: [
         Text(label,
@@ -198,9 +319,8 @@ class _ChessBoardState extends State<_ChessBoard> {
     }
 
     final files = iAmWhite ? 'abcdefgh' : 'hgfedcba';
-    final ranks = iAmWhite
-        ? [8, 7, 6, 5, 4, 3, 2, 1]
-        : [1, 2, 3, 4, 5, 6, 7, 8];
+    final ranks =
+        iAmWhite ? [8, 7, 6, 5, 4, 3, 2, 1] : [1, 2, 3, 4, 5, 6, 7, 8];
 
     String seatName(int seat) =>
         seat < room.seats.length ? room.seats[seat].displayName : '?';
@@ -239,122 +359,162 @@ class _ChessBoardState extends State<_ChessBoard> {
           ),
           child: AspectRatio(
             aspectRatio: 1,
-            child: GridView.builder(
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              gridDelegate:
-                  const SliverGridDelegateWithFixedCrossAxisCount(
+            child: Stack(
+              children: [
+                GridView.builder(
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 8),
-              itemCount: 64,
-              itemBuilder: (_, i) {
-                final file = files[i % 8];
-                final rank = ranks[i ~/ 8];
-                final square = '$file$rank';
-                final piece = pieces[square];
-                final light = (file.codeUnitAt(0) - 97 + rank) % 2 == 1;
-                final isSelected = square == _selected;
-                final isDest = destsOfSelected.contains(square);
-                final isLast = lastMove != null &&
-                    (lastMove['from'] == square || lastMove['to'] == square);
-                final isChecked = square == checkedKing;
-                final base = light
-                    ? const Color(0xFFB9C98A) // lime-tinted light square
-                    : const Color(0xFF3A4A22); // deep olive dark square
-                return GestureDetector(
-                  onTap: () =>
-                      _tapSquare(square, pieces, legal, myTurn, iAmWhite),
-                  child: Container(
-                    decoration: BoxDecoration(
-                      color: isChecked
-                          ? const Color(0xFFFF5D5D)
-                          : isSelected
-                              ? lime
-                              : isLast
-                                  ? Color.alphaBlend(
-                                      lime.withValues(alpha: 0.45), base)
-                                  : base,
-                    ),
-                    child: Stack(
-                      children: [
-                        if (i % 8 == 0)
-                          Positioned(
-                            left: 2,
-                            top: 1,
-                            child: Text('$rank',
-                                style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    color: light
-                                        ? const Color(0xFF3A4A22)
-                                        : const Color(0xFFB9C98A))),
-                          ),
-                        if (i ~/ 8 == 7)
-                          Positioned(
-                            right: 2,
-                            bottom: 1,
-                            child: Text(file,
-                                style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w700,
-                                    color: light
-                                        ? const Color(0xFF3A4A22)
-                                        : const Color(0xFFB9C98A))),
-                          ),
-                        if (isDest && piece == null)
-                          Center(
-                            child: FractionallySizedBox(
-                              widthFactor: 0.28,
-                              heightFactor: 0.28,
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: Colors.black.withValues(alpha: 0.35),
-                                ),
+                  itemCount: 64,
+                  itemBuilder: (_, i) {
+                    final file = files[i % 8];
+                    final rank = ranks[i ~/ 8];
+                    final square = '$file$rank';
+                    final piece = pieces[square];
+                    final light = (file.codeUnitAt(0) - 97 + rank) % 2 == 1;
+                    final isSelected = square == _selected;
+                    final isDest = destsOfSelected.contains(square);
+                    final isLast = lastMove != null &&
+                        (lastMove['from'] == square ||
+                            lastMove['to'] == square);
+                    final isChecked = square == checkedKing;
+                    final base = light
+                        ? const Color(0xFFB9C98A) // lime-tinted light square
+                        : const Color(0xFF3A4A22); // deep olive dark square
+                    return GestureDetector(
+                      onTap: () =>
+                          _tapSquare(square, pieces, legal, myTurn, iAmWhite),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: isChecked
+                              ? const Color(0xFFFF5D5D)
+                              : isSelected
+                                  ? lime
+                                  : isLast
+                                      ? Color.alphaBlend(
+                                          lime.withValues(alpha: 0.45), base)
+                                      : base,
+                        ),
+                        child: Stack(
+                          children: [
+                            if (i % 8 == 0)
+                              Positioned(
+                                left: 2,
+                                top: 1,
+                                child: Text('$rank',
+                                    style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w700,
+                                        color: light
+                                            ? const Color(0xFF3A4A22)
+                                            : const Color(0xFFB9C98A))),
                               ),
-                            ),
-                          ),
-                        if (isDest && piece != null)
-                          Positioned.fill(
-                            child: Container(
-                              margin: const EdgeInsets.all(2),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    width: 4),
+                            if (i ~/ 8 == 7)
+                              Positioned(
+                                right: 2,
+                                bottom: 1,
+                                child: Text(file,
+                                    style: TextStyle(
+                                        fontSize: 9,
+                                        fontWeight: FontWeight.w700,
+                                        color: light
+                                            ? const Color(0xFF3A4A22)
+                                            : const Color(0xFFB9C98A))),
                               ),
-                            ),
-                          ),
-                        if (piece != null)
-                          Center(
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                _glyphs[piece.toLowerCase()]!,
-                                style: TextStyle(
-                                  fontSize: 40,
-                                  height: 1,
-                                  color: piece == piece.toUpperCase()
-                                      ? Colors.white
-                                      : const Color(0xFF111111),
-                                  shadows: [
-                                    Shadow(
-                                      color: piece == piece.toUpperCase()
-                                          ? Colors.black
-                                          : Colors.white70,
-                                      blurRadius: 2,
-                                      offset: const Offset(0, 1),
+                            if (isDest && piece == null)
+                              Center(
+                                child: FractionallySizedBox(
+                                  widthFactor: 0.28,
+                                  heightFactor: 0.28,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      shape: BoxShape.circle,
+                                      color:
+                                          Colors.black.withValues(alpha: 0.35),
                                     ),
-                                  ],
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                      ],
+                            if (isDest && piece != null)
+                              Positioned.fill(
+                                child: Container(
+                                  margin: const EdgeInsets.all(2),
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                        color: Colors.black
+                                            .withValues(alpha: 0.45),
+                                        width: 4),
+                                  ),
+                                ),
+                              ),
+                            if (piece != null &&
+                                !_sliders.any((s) => s.to == square))
+                              Center(child: _pieceGlyph(piece)),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+                if (_sliders.isNotEmpty || _victim != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      key: const Key('chess-move-overlay'),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final sq = constraints.maxWidth / 8;
+                          Offset offsetOf(String square) {
+                            final file = square.codeUnitAt(0) - 97;
+                            final rank = int.parse(square[1]);
+                            final col = iAmWhite ? file : 7 - file;
+                            final row = iAmWhite ? 8 - rank : rank - 1;
+                            return Offset(col * sq, row * sq);
+                          }
+
+                          return AnimatedBuilder(
+                            animation: _anim,
+                            builder: (context, _) {
+                              final t =
+                                  Curves.easeOutCubic.transform(_anim.value);
+                              return Stack(
+                                children: [
+                                  if (_victim != null)
+                                    Positioned(
+                                      left: offsetOf(_victim!.square).dx,
+                                      top: offsetOf(_victim!.square).dy,
+                                      width: sq,
+                                      height: sq,
+                                      child: Center(
+                                        child: _pieceGlyph(_victim!.piece,
+                                            opacity: 1 - t, scale: 1 - 0.3 * t),
+                                      ),
+                                    ),
+                                  for (final s in _sliders)
+                                    Positioned(
+                                      left: Offset.lerp(offsetOf(s.from),
+                                              offsetOf(s.to), t)!
+                                          .dx,
+                                      top: Offset.lerp(offsetOf(s.from),
+                                              offsetOf(s.to), t)!
+                                          .dy,
+                                      width: sq,
+                                      height: sq,
+                                      child: Center(
+                                          child: _pieceGlyph(s.piece,
+                                              scale:
+                                                  1 + 0.08 * t * (1 - t) * 4)),
+                                    ),
+                                ],
+                              );
+                            },
+                          );
+                        },
+                      ),
                     ),
                   ),
-                );
-              },
+              ],
             ),
           ),
         ),
