@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'games/optimistic.dart';
 import 'models.dart';
 
 /// Single ChangeNotifier holding session, realtime connection and screen data.
@@ -41,6 +42,10 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic>? _pendingRoomAction;
   // Chat texts queued while offline, flushed after rejoining on reconnect.
   final List<String> _pendingChat = [];
+  // Last server-confirmed game state while an optimistic move is on
+  // screen; restored if the server rejects the move with ERROR.
+  Json? _confirmedState;
+  String? _optimisticRoomCode;
 
   // ---------- auth ----------
   Future<void> login(String username, String password) async {
@@ -83,6 +88,10 @@ class AppState extends ChangeNotifier {
     _enteringRoom = false;
     _pendingRoomAction = null;
     _pendingChat.clear();
+    _confirmedState = null;
+    _optimisticRoomCode = null;
+    _confirmedState = null;
+    _optimisticRoomCode = null;
     chat.clear();
     wsConnected = false;
     notifyListeners();
@@ -181,6 +190,10 @@ class AppState extends ChangeNotifier {
           if (currentRoom?.code != room.code) chat.clear();
           currentRoom = room;
           _enteringRoom = false;
+          // Server state supersedes any optimistic move: confirmation,
+          // bot reply and divergence all land here with no flicker back.
+          _confirmedState = null;
+          _optimisticRoomCode = null;
         }
         break;
       case 'CHAT':
@@ -213,6 +226,13 @@ class AppState extends ChangeNotifier {
       case 'ERROR':
         lastError = msg['message'] as String?;
         _enteringRoom = false;
+        // Move rejected: roll the board back to the confirmed state.
+        if (_optimisticRoomCode != null &&
+            currentRoom?.code == _optimisticRoomCode) {
+          currentRoom = currentRoom!.copyWithState(_confirmedState);
+        }
+        _confirmedState = null;
+        _optimisticRoomCode = null;
         break;
     }
     notifyListeners();
@@ -260,8 +280,37 @@ class AppState extends ChangeNotifier {
   }
 
   void sendMove(Map<String, dynamic> move) {
-    if (currentRoom != null) {
-      _send({'type': 'MOVE', 'code': currentRoom!.code, 'move': move});
+    final room = currentRoom;
+    if (room == null || me == null) return;
+    if (!wsConnected) {
+      // Moves are not queued like chat: the position may have moved on
+      // by reconnect time. Surface it instead of dropping silently.
+      lastError = 'Offline — move not sent, reconnecting…';
+      notifyListeners();
+      return;
+    }
+    // Render the move instantly; server ROOM_UPDATE confirms/supersedes,
+    // ERROR rolls back to _confirmedState.
+    final state = room.state;
+    if (state != null && _optimisticRoomCode == null) {
+      final optimistic =
+          applyOptimisticMove(room.gameId, state, move, room.seatOf(me!.id));
+      if (optimistic != null) {
+        _confirmedState = state;
+        _optimisticRoomCode = room.code;
+        currentRoom = room.copyWithState(optimistic);
+        notifyListeners();
+      }
+    }
+    if (!_send({'type': 'MOVE', 'code': room.code, 'move': move})) {
+      // Socket died under us: undo the optimistic render.
+      if (_optimisticRoomCode == room.code) {
+        currentRoom = room.copyWithState(_confirmedState);
+        _confirmedState = null;
+        _optimisticRoomCode = null;
+      }
+      lastError = 'Connection lost — move not sent';
+      notifyListeners();
     }
   }
 
@@ -287,6 +336,8 @@ class AppState extends ChangeNotifier {
     _enteringRoom = false;
     _pendingRoomAction = null;
     _pendingChat.clear();
+    _confirmedState = null;
+    _optimisticRoomCode = null;
     chat.clear();
     notifyListeners();
   }

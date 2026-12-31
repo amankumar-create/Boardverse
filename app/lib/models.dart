@@ -81,6 +81,26 @@ class Room {
             ? null
             : Map<String, dynamic>.from(j['state'] as Map);
 
+  /// Same room with a replaced game state (optimistic move rendering and
+  /// rollback to the last server-confirmed state).
+  Room copyWithState(Json? newState) {
+    final room = Room.fromJson({
+      'code': code,
+      'gameId': gameId,
+      'gameName': gameName,
+      'hostId': hostId,
+      'status': status,
+      'minPlayers': minPlayers,
+      'maxPlayers': maxPlayers,
+      'seats': [
+        for (final s in seats)
+          {'id': s.id, 'displayName': s.displayName, 'bot': s.bot, 'online': s.online}
+      ],
+      'state': newState,
+    });
+    return room;
+  }
+
   bool get isWaiting => status == 'WAITING';
   bool get isPlaying => status == 'PLAYING';
   bool get isFinished => status == 'FINISHED';

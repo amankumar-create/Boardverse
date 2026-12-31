@@ -145,12 +145,18 @@ public class RoomService {
     }
 
     private void afterMove(Room room) {
-        if (StateUtil.finished(room.state)) {
+        boolean finishedNow = false;
+        if (StateUtil.finished(room.state) && !"FINISHED".equals(room.status)) {
             room.status = "FINISHED";
             rewardOnce(room);
+            finishedNow = true;
         }
         broadcastRoom(room);
-        broadcastLobby();
+        // The open-rooms list only changes when a room leaves WAITING or
+        // finishes; broadcasting the full lobby to everyone on every move
+        // was pure payload on a free-tier CPU. Create/join/start/leave
+        // already broadcast it.
+        if (finishedNow) broadcastLobby();
         maybeBotTurn(room);
     }
 
@@ -174,7 +180,7 @@ public class RoomService {
                 }
                 afterMove(room);
             }
-        }, 700, TimeUnit.MILLISECONDS);
+        }, 350, TimeUnit.MILLISECONDS);
     }
 
     private void rewardOnce(Room room) {
@@ -204,8 +210,21 @@ public class RoomService {
         view.put("seats", room.seats.stream().map(s -> Map.of(
                 "id", s.id(), "displayName", s.displayName(), "bot", s.bot(),
                 "online", s.bot() || presence.isOnline(s.id()))).toList());
-        view.put("state", room.state);
+        view.put("state", publicState(room.state));
         return view;
+    }
+
+    /**
+     * State as clients may see it: a shallow copy without server-only keys
+     * (keys starting with "_" plus chess positionHistory, which grows every
+     * move and is only needed server-side for threefold repetition).
+     * room.state itself is never mutated here.
+     */
+    private Map<String, Object> publicState(Map<String, Object> state) {
+        if (state == null) return null;
+        Map<String, Object> copy = new LinkedHashMap<>(state);
+        copy.keySet().removeIf(k -> k.startsWith("_") || k.equals("positionHistory"));
+        return copy;
     }
 
     public List<Map<String, Object>> openRooms() {

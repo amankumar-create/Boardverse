@@ -212,11 +212,13 @@ class _ChessBoardState extends State<_ChessBoard> {
       'stalemate' => 'Stalemate — draw',
       'draw' => 'Draw',
       'check' => myTurn ? 'Check! Your move' : 'Check!',
-      _ => myTurn
-          ? (_selected == null
-              ? 'Your move — tap a piece'
-              : 'Tap a highlighted square')
-          : 'Waiting for opponent…',
+      _ => state['optimistic'] == true
+          ? 'Move sent…'
+          : myTurn
+              ? (_selected == null
+                  ? 'Your move — tap a piece'
+                  : 'Tap a highlighted square')
+              : 'Waiting for opponent…',
     };
 
     return Column(
