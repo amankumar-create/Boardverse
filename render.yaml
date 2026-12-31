@@ -1,0 +1,16 @@
+# Render Blueprint — one-click free deploy from GitHub:
+#   Render Dashboard -> New -> Blueprint -> pick this repo.
+# Then set DATABASE_URL (Neon free Postgres connection string) in the
+# service's Environment tab. See README "Deploy for free".
+services:
+  - type: web
+    name: boardverse
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/games
+    envVars:
+      - key: DATABASE_URL
+        sync: false # paste your Neon postgres:// connection string
+      - key: BOARDVERSE_JWT_SECRET
+        generateValue: true

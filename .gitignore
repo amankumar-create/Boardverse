@@ -1,0 +1,25 @@
+# Java / Spring Boot
+target/
+data/
+*.mv.db
+*.trace.db
+*.log
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+
+# Flutter / Dart
+app/build/
+app/.dart_tool/
+app/.packages
+app/.pub-cache/
+app/.flutter-plugins
+app/.flutter-plugins-dependencies
+app/android/local.properties
+app/ios/Pods/
+app/ios/.symlinks/
+
+# OS / misc
+.DS_Store

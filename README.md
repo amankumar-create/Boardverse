@@ -1,0 +1,324 @@
+# 🎲 BoardVerse
+
+A 2D board-games platform with a social network — **Java Spring Boot monolith backend**
+(WebSockets + REST + JPA) and a **Flutter frontend** (one Dart codebase for Android, iOS and Web).
+The Flutter web build is served by the Spring Boot app itself, so the whole product is
+one process, one port, one Docker image — deployable free.
+
+**Games:** Ludo (2–4P, captures, safe squares, extra rolls) • Snakes & Ladders (2–4P) •
+Connect Four (2P) • Tic-Tac-Toe (2P, the plugin example) — each vs Bot or with friends in
+rooms (join by code). **Social:** accounts, profiles, friends with online presence, feed with
+likes/comments, auto match-result posts, leaderboard, in-room chat.
+
+The headline design goal: **plugging in a new game takes ~15 minutes and touches 2 files**
+(one Java class + one Dart renderer). The engine, rooms, WebSocket, lobby, feed and
+leaderboard never change. See [Add a new game](#add-a-new-game-in-15-minutes).
+
+---
+
+## Architecture
+
+```
+┌──────────────────────────── Flutter app (app/) ────────────────────────────┐
+│  Android ──┐                                                                │
+│  iOS ──────┼─► REST (http) ──────────────┐                                  │
+│  Web ──────┘   WebSocket (web_socket_    │   Screens: Auth · Lobby · Room  │
+│                channel) ──────────────┐  │   Feed · Friends · Ranks ·      │
+│                Provider state         │  │   Profile                       │
+│                games/renderers.dart ──┘  │   (renderer map by game id)     │
+└──────────────────────────────────────────┼──┼───────────────────────────────┘
+                                           │  │
+┌──────────────────── Spring Boot monolith (one jar, one port) ──────────────┐
+│  Static resources  ◄── Flutter web build (build/web copied in)              │
+│  REST  /api/**     ── auth · games catalogue · feed · friends · ranks       │
+│  WS    /ws         ── presence · lobby · rooms · moves · chat · feed push   │
+│                                                                             │
+│  RoomService (server-authoritative engine, in-memory rooms, bot turns)      │
+│        │  validates every move through the plugin                           │
+│  GameRegistry ── auto-discovers every GamePlugin bean (Spring DI)           │
+│        ├── ConnectFourPlugin   ├── SnakesAndLaddersPlugin                   │
+│        ├── LudoPlugin          └── TicTacToePlugin   ◄── your new game here │
+│                                                                             │
+│  SocialService ── feed/likes/comments/friends/leaderboard/match rewards     │
+│  AuthService ──── BCrypt + hand-rolled HMAC JWT                             │
+│  JPA ──────────── H2 file DB (default)  or  Postgres via DATABASE_URL       │
+└─────────────────────────────────────────────────────────────────────────────┘
+```
+
+Key decisions:
+
+- **Server-authoritative:** clients send move *intents*; the plugin validates against
+  server state and broadcasts the new state. Cheating by editing the client does nothing.
+- **Game state is JSON-shaped maps** (`Map<String,Object>`), so the engine broadcasts it
+  verbatim and renderers just read fields. No per-game DTOs, no codegen.
+- **Raw JSON WebSocket protocol** (no STOMP): tiny client, works identically on
+  Android/iOS/Web via `web_socket_channel`.
+- **Rooms/presence in memory** (single node). Fine for free tiers and thousands of
+  concurrent rooms; the scale-out path is Redis pub/sub + sticky sessions (see Next steps).
+
+---
+
+## Run it locally
+
+Prerequisites: **JDK 21 + Maven** and **Flutter SDK (stable)**.
+On Ubuntu: `sudo apt-get install openjdk-21-jdk-headless maven`, and install Flutter from
+<https://docs.flutter.dev/get-started/install>.
+
+### Backend only (API + placeholder page)
+
+```bash
+cd boardverse
+mvn spring-boot:run
+# → http://localhost:8080   (API at /api/games, WebSocket at /ws)
+```
+
+Zero setup: an H2 file database is created in `./data/` and demo users are seeded.
+Delete `./data/` to reset.
+
+### Full app in the browser (monolith serving Flutter web)
+
+```bash
+cd boardverse
+./build-web.sh          # flutter build web + copy into backend static resources
+mvn spring-boot:run
+# → http://localhost:8080   (the real app)
+```
+
+### Flutter app in dev mode (hot reload)
+
+```bash
+# terminal 1: backend
+mvn spring-boot:run
+
+# terminal 2: frontend — pick your target
+cd app
+flutter run -d chrome                                   # web (talks to localhost:8080)
+flutter run                                             # Android emulator (uses 10.0.2.2:8080)
+flutter run --dart-define=API_BASE=http://192.168.1.10:8080   # physical phone on your LAN
+```
+
+API base URL resolution (`app/lib/api.dart`): `--dart-define=API_BASE=…` wins;
+on web it defaults to the page's own origin (so the monolith deployment needs zero config,
+and `https://` automatically becomes `wss://` for the socket);
+on mobile it defaults to the Android-emulator host alias `10.0.2.2:8080`.
+
+### Demo accounts
+
+| Username | Password   | Notes                              |
+|----------|------------|------------------------------------|
+| `aman`   | `demo1234` | friends with priya, request from rohan |
+| `priya`  | `demo1234` |                                    |
+| `rohan`  | `demo1234` |                                    |
+
+### Tests
+
+```bash
+mvn test          # game rules: win detection, illegal moves, ludo capture/safe squares,
+                  # bot legality, plugin registry discovery
+cd app && flutter analyze
+```
+
+---
+
+## Deploy for free (playable + shareable link)
+
+The repo ships a multi-stage `Dockerfile` (Flutter web → Spring jar → slim JRE,
+heap tuned for 512 MB: `-Xmx320m`, SerialGC) listening on `$PORT` (default 8080).
+
+### Option A — Render (free) + Neon Postgres (free) ⭐ easiest
+
+1. Push this repo to GitHub.
+2. Create a free Postgres at [neon.tech](https://neon.tech) and copy its connection
+   string (`postgres://user:pass@host/db?sslmode=require`).
+3. On [render.com](https://render.com): **New → Blueprint**, pick the repo
+   (`render.yaml` is detected automatically).
+4. In the service's **Environment** tab set `DATABASE_URL` to the Neon string.
+   `BOARDVERSE_JWT_SECRET` is generated for you.
+5. Deploy. You get `https://boardverse-xxxx.onrender.com` — share it; friends
+   register and join your room by code. WebSockets work out of the box (`wss://`).
+
+Caveats of free tiers: the service **sleeps after ~15 min idle** and takes ~1 min to
+wake on the next visit (first load feels slow, then it's fine). In-memory rooms reset
+on sleep/restart — accounts, feed and leaderboard persist in Neon. Don't use the
+default H2 file DB on Render: its disk is ephemeral.
+
+### Option B — Oracle Cloud Always Free ARM VM (always-on)
+
+Oracle's Always Free tier gives an ARM VM with **2 OCPU / 12 GB RAM** — no sleeping,
+plenty for this app plus Postgres.
+
+```bash
+# on the VM (Ubuntu ARM), after installing Docker:
+git clone <your-repo> boardverse && cd boardverse
+docker compose up -d --build        # app + Postgres, http://<vm-ip>:8080
+```
+
+For a real domain + HTTPS/WSS, put **Caddy** in front (automatic Let's Encrypt,
+WebSocket upgrade handled transparently):
+
+```
+# /etc/caddy/Caddyfile
+boardverse.example.com {
+    reverse_proxy localhost:8080
+}
+```
+
+Point DNS at the VM, open ports 80/443 in the Oracle security list + `ufw`, and the
+Flutter web app will use `https://`/`wss://` automatically (same-origin default).
+For the mobile apps, build with `--dart-define=API_BASE=https://boardverse.example.com`.
+
+### Option C — anywhere Docker runs
+
+```bash
+docker build -t boardverse .
+docker run -p 8080:8080 -e DATABASE_URL=postgres://… -e BOARDVERSE_JWT_SECRET=… boardverse
+# or local stack with Postgres:
+docker compose up --build
+```
+
+Environment variables: `PORT` (default 8080), `DATABASE_URL`
+(`postgres://…`, Neon/Render/Railway format; alternatively
+`SPRING_DATASOURCE_URL/USERNAME/PASSWORD`), `BOARDVERSE_JWT_SECRET` (set a long
+random string in production).
+
+---
+
+## Add a new game in ~15 minutes
+
+### 1. Backend — one Java class
+
+Copy `TicTacToePlugin.java` (the reference example) to
+`src/main/java/com/boardverse/game/impl/YourGamePlugin.java`, annotate `@Component`,
+implement `GamePlugin`:
+
+```java
+@Component
+public class YourGamePlugin implements GamePlugin {
+    public String id() { return "your-game"; }        // kebab-case, unique
+    public String name() { return "Your Game"; }
+    public String description() { return "…"; }
+    public String icon() { return "🎯"; }
+    public int minPlayers() { return 2; }
+    public int maxPlayers() { return 4; }
+
+    public Map<String,Object> initialState(List<String> playerIds) {
+        var state = StateUtil.baseState(playerIds);   // players/turn/finished/winner
+        state.put("board", /* your fields */);
+        return state;
+    }
+
+    public void applyMove(Map<String,Object> state, String playerId,
+                          Map<String,Object> move) {
+        StateUtil.requireTurn(state, playerId);        // throws if not their turn
+        // validate the move; throw IllegalMoveException to reject (state untouched)
+        // mutate state; StateUtil.advanceTurn(state) or keep turn for extra moves
+        // on game end: StateUtil.finish(state, winnerId, "event text")
+    }
+
+    public Map<String,Object> botMove(Map<String,Object> state, String playerId) {
+        return Map.of(/* a legal move, same shape clients send */);
+    }
+}
+```
+
+That's it server-side. Spring injects it into `GameRegistry`; it appears in
+`GET /api/games`, the lobby, rooms, bot matches, leaderboard and feed automatically.
+
+State conventions the engine relies on: `players` (ids in seat order), `turn` (index),
+`finished` (bool), `winner` (id or null), `lastEvent` (human-readable string shown in UI).
+
+### 2. Frontend — one Dart renderer
+
+Add a function to `app/lib/games/renderers.dart` and register it in the map:
+
+```dart
+Widget yourGameRenderer(BuildContext context, Room room, String myUserId,
+    void Function(Map<String, dynamic> move) sendMove) {
+  final state = room.state!;
+  final myTurn = room.isMyTurn(myUserId);
+  return /* your board widget; call sendMove({...}) on tap */;
+}
+
+final Map<String, GameRenderer> gameRenderers = {
+  // …existing games…
+  'your-game': yourGameRenderer,   // ← the only registration line
+};
+```
+
+### 3. Test it
+
+Add a unit test next to `GamePluginTest` (win detection + one illegal move),
+run `mvn test`, then `./build-web.sh && mvn spring-boot:run` and play it vs the bot.
+
+---
+
+## WebSocket protocol
+
+Connect: `ws://host/ws?token=<JWT>` (token from `/api/auth/login|register`).
+
+Client → server:
+
+```jsonc
+{"type":"CREATE_ROOM","gameId":"ludo","vsBot":true}
+{"type":"JOIN_ROOM","code":"K7PX2A"}
+{"type":"START_GAME","code":"K7PX2A"}
+{"type":"MOVE","code":"K7PX2A","move":{"action":"roll"}}   // move shape is per-game
+{"type":"CHAT","code":"K7PX2A","text":"gg"}
+{"type":"LEAVE_ROOM","code":"K7PX2A"}
+{"type":"PING"}
+```
+
+Server → client: `WELCOME {user, online}`, `PRESENCE {online}`, `LOBBY {rooms}`,
+`ROOM_UPDATE {room}` (full authoritative state after every change),
+`CHAT {code, from, text}`, `FEED_POST {post}`, `ERROR {message}`, `PONG`.
+
+REST: `POST /api/auth/register|login`, `GET|PUT /api/me`, `GET /api/games`,
+`GET /api/rooms`, `GET|POST /api/feed`, `POST /api/feed/{id}/like`,
+`GET|POST /api/feed/{id}/comments`, `GET /api/friends`,
+`POST /api/friends/request`, `POST /api/friends/{id}/accept`,
+`GET /api/users/search?q=`, `GET /api/leaderboard`.
+Auth: `Authorization: Bearer <JWT>` (BCrypt passwords, 7-day HMAC JWT).
+
+Scoring: win = **+100 pts**, playing = **+10 pts**; result auto-posts to the feed.
+
+---
+
+## Project structure
+
+```
+boardverse/
+├── Dockerfile / render.yaml / docker-compose.yml   # free deployment
+├── build-web.sh                                    # Flutter web → backend static
+├── pom.xml
+├── src/main/java/com/boardverse/
+│   ├── game/            GamePlugin SPI · GameRegistry · StateUtil
+│   │   └── impl/        ConnectFour · SnakesAndLadders · Ludo · TicTacToe
+│   ├── service/         RoomService (engine) · SocialService · AuthService
+│   ├── ws/              WebSocket handler + presence
+│   ├── web/             REST controller
+│   ├── domain/ repo/    JPA entities + Spring Data repositories
+│   └── config/          WebSocket, DATABASE_URL, demo seed data
+├── src/main/resources/  application.properties (+ postgres profile), static/
+├── src/test/            game-rule unit tests
+└── app/                 Flutter app (Android · iOS · Web)
+    └── lib/
+        ├── main.dart  app_state.dart (Provider)  api.dart  models.dart  theme.dart
+        ├── screens/   auth · lobby · room · feed · friends/ranks/profile
+        └── games/renderers.dart   ← renderer registry (mirror of backend SPI)
+```
+
+## Known simplifications / next steps
+
+- **Ludo:** no three-consecutive-sixes forfeit, no blockades, first place ends the game
+  (no 2nd/3rd ranking). Track is rendered as a 52-square strip + seat panels rather
+  than a cross-shaped board.
+- **Rooms/presence are in-memory, single node.** Scale-out: Redis pub/sub for
+  cross-node broadcasts + sticky sessions, or move room state to Redis.
+- **Auth** is a compact hand-rolled JWT (no refresh tokens / revocation). For a public
+  launch, add rate limiting on `/api/auth/*` and consider Spring Security.
+- **No matchmaking queue / tournaments / spectating yet** — rooms are create/join-by-code
+  or vs-bot. The engine already supports adding a queue service beside `RoomService`.
+- **Disconnects:** seats persist mid-game so players can rejoin; there's no turn timer
+  or auto-forfeit yet.
+- Push notifications, avatar image uploads, and iOS/Android store builds
+  (`flutter build apk` / Xcode archive) are straightforward follow-ups.

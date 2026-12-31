@@ -1,0 +1,11 @@
+include: package:flutter_lints/flutter.yaml
+analyzer:
+  errors:
+    # material.dart is still the stable import on current Flutter releases;
+    # the deprecation only exists on the newest pre-release channel.
+    deprecated_member_use: ignore
+  exclude:
+    - build/**
+    - android/**
+    - ios/**
+    - web/**
