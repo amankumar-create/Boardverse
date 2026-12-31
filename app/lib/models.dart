@@ -128,6 +128,13 @@ class ChatMessage {
   final String fromName;
   final String text;
   final String? fromId;
+  final String avatarColor;
+  DateTime at;
   bool pending; // optimistic own message awaiting server echo
-  ChatMessage(this.fromName, this.text, {this.fromId, this.pending = false});
+  ChatMessage(this.fromName, this.text,
+      {this.fromId,
+      this.avatarColor = '#B4FF39',
+      DateTime? at,
+      this.pending = false})
+      : at = at ?? DateTime.now();
 }

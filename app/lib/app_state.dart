@@ -191,11 +191,17 @@ class AppState extends ChangeNotifier {
         // Server echo of our optimistic message: mark it sent, don't dup.
         final pending = chat.indexWhere(
             (m) => m.pending && m.fromId == me?.id && m.text == text);
+        final at = msg['at'] is num
+            ? DateTime.fromMillisecondsSinceEpoch((msg['at'] as num).toInt())
+            : null;
         if (pending >= 0) {
           chat[pending].pending = false;
+          if (at != null) chat[pending].at = at;
         } else {
           chat.add(ChatMessage(from['displayName'] as String? ?? '?', text,
-              fromId: '${from['id']}'));
+              fromId: '${from['id']}',
+              avatarColor: from['avatarColor'] as String? ?? '#B4FF39',
+              at: at));
         }
         break;
       case 'FEED_POST':
@@ -265,7 +271,7 @@ class AppState extends ChangeNotifier {
     // Optimistic echo so the message never silently vanishes; the server
     // echo flips `pending` off. While offline it queues for reconnect.
     chat.add(ChatMessage(me!.displayName, trimmed,
-        fromId: me!.id, pending: true));
+        fromId: me!.id, avatarColor: me!.avatarColor, pending: true));
     if (!wsConnected ||
         !_send({'type': 'CHAT', 'code': currentRoom!.code, 'text': trimmed})) {
       _pendingChat.add(trimmed);

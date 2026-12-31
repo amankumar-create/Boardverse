@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import 'chess_renderer.dart';
 
 /// Board renderer registry — the Dart mirror of the backend GamePlugin SPI.
 ///
@@ -23,6 +24,7 @@ final Map<String, GameRenderer> gameRenderers = {
   'snakes-and-ladders': snakesRenderer,
   'ludo': ludoRenderer,
   'tic-tac-toe': ticTacToeRenderer,
+  'chess': chessRenderer,
 };
 
 Widget unknownGameRenderer(BuildContext context, Room room, String myUserId,

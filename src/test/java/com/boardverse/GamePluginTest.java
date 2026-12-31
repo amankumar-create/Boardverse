@@ -3,6 +3,7 @@ package com.boardverse;
 import com.boardverse.game.GamePlugin;
 import com.boardverse.game.GameRegistry;
 import com.boardverse.game.IllegalMoveException;
+import com.boardverse.game.impl.ChessPlugin;
 import com.boardverse.game.impl.ConnectFourPlugin;
 import com.boardverse.game.impl.LudoPlugin;
 import com.boardverse.game.impl.SnakesAndLaddersPlugin;
@@ -21,10 +22,11 @@ class GamePluginTest {
     void registryDiscoversAllPluginsAndRejectsDuplicates() {
         GameRegistry registry = new GameRegistry(List.of(
                 new ConnectFourPlugin(), new SnakesAndLaddersPlugin(),
-                new LudoPlugin(), new TicTacToePlugin()));
-        assertEquals(4, registry.all().size());
+                new LudoPlugin(), new TicTacToePlugin(), new ChessPlugin()));
+        assertEquals(5, registry.all().size());
         assertTrue(registry.find("ludo").isPresent());
-        assertThrows(IllegalArgumentException.class, () -> registry.require("chess"));
+        assertTrue(registry.find("chess").isPresent());
+        assertThrows(IllegalArgumentException.class, () -> registry.require("checkers"));
         assertThrows(IllegalStateException.class, () -> new GameRegistry(
                 List.of(new TicTacToePlugin(), new TicTacToePlugin())));
     }

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../app_state.dart';
 import '../games/renderers.dart';
+import '../models.dart';
 import '../theme.dart';
 
 class RoomScreen extends StatefulWidget {
@@ -16,6 +17,16 @@ class _RoomScreenState extends State<RoomScreen> {
   final chatInput = TextEditingController();
   final chatScroll = ScrollController();
   int _seenChatCount = 0;
+  bool _canSend = false;
+
+  @override
+  void initState() {
+    super.initState();
+    chatInput.addListener(() {
+      final can = chatInput.text.trim().isNotEmpty;
+      if (can != _canSend) setState(() => _canSend = can);
+    });
+  }
 
   @override
   void dispose() {
@@ -209,67 +220,105 @@ class _RoomScreenState extends State<RoomScreen> {
         const SizedBox(height: 18),
         Card(
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('Room chat',
-                    style:
-                        TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                const SizedBox(height: 8),
+                const Row(children: [
+                  Icon(Icons.chat_bubble_outline, size: 18, color: lime),
+                  SizedBox(width: 8),
+                  Text('Room chat',
+                      style:
+                          TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+                ]),
+                const SizedBox(height: 10),
                 SizedBox(
-                  height: 180,
+                  height: 220,
                   child: state.chat.isEmpty
-                      ? const Align(
-                          alignment: Alignment.topLeft,
-                          child: Text('No messages yet. Say gg 👋',
-                              style: TextStyle(color: muted)))
+                      ? const Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.forum_outlined,
+                                  size: 34, color: muted),
+                              SizedBox(height: 8),
+                              Text('No messages yet — say gg 👋',
+                                  style: TextStyle(color: muted)),
+                            ],
+                          ),
+                        )
                       : ListView.builder(
                           controller: chatScroll,
+                          padding: const EdgeInsets.symmetric(vertical: 2),
                           itemCount: state.chat.length,
                           itemBuilder: (context, i) {
                             final m = state.chat[i];
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 5),
-                              child: RichText(
-                                text: TextSpan(children: [
-                                  TextSpan(
-                                      text: '${m.fromName}: ',
-                                      style: const TextStyle(
-                                          color: lime,
-                                          fontWeight: FontWeight.w800)),
-                                  TextSpan(
-                                      text: m.text,
-                                      style: m.pending
-                                          ? const TextStyle(color: muted)
-                                          : null),
-                                  if (m.pending)
-                                    const TextSpan(
-                                        text: '  (sending…)',
-                                        style: TextStyle(
-                                            color: muted, fontSize: 11)),
-                                ]),
-                              ),
+                            final mine = m.fromId == me.id;
+                            final prev = i > 0 ? state.chat[i - 1] : null;
+                            final grouped = prev != null &&
+                                prev.fromId == m.fromId &&
+                                m.at.difference(prev.at).inMinutes < 5;
+                            return _ChatBubble(
+                              message: m,
+                              mine: mine,
+                              grouped: grouped,
                             );
                           },
                         ),
                 ),
-                const SizedBox(height: 8),
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: chatInput,
-                      maxLength: 500,
-                      decoration: const InputDecoration(
-                          hintText: 'Say something…', counterText: ''),
-                      onSubmitted: (_) => _sendChat(state),
+                const SizedBox(height: 10),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: chatInput,
+                        maxLength: 500,
+                        minLines: 1,
+                        maxLines: 3,
+                        textInputAction: TextInputAction.send,
+                        decoration: InputDecoration(
+                          hintText: 'Message…',
+                          hintStyle: const TextStyle(color: muted),
+                          counterText: '',
+                          filled: true,
+                          fillColor: panel2,
+                          contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16, vertical: 11),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide:
+                                const BorderSide(color: borderColor),
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide:
+                                const BorderSide(color: borderColor),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(999),
+                            borderSide: const BorderSide(color: lime),
+                          ),
+                        ),
+                        onSubmitted: (_) => _sendChat(state),
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                      onPressed: () => _sendChat(state),
-                      child: const Text('Send')),
-                ]),
+                    const SizedBox(width: 8),
+                    Material(
+                      color: _canSend ? lime : panel2,
+                      shape: const CircleBorder(
+                          side: BorderSide(color: borderColor)),
+                      child: IconButton(
+                        onPressed:
+                            _canSend ? () => _sendChat(state) : null,
+                        icon: Icon(Icons.send,
+                            size: 19,
+                            color: _canSend ? Colors.black : muted),
+                        tooltip: 'Send',
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ),
           ),
@@ -281,5 +330,100 @@ class _RoomScreenState extends State<RoomScreen> {
   void _sendChat(AppState state) {
     state.sendChat(chatInput.text);
     chatInput.clear();
+  }
+}
+
+
+String _chatTime(DateTime t) {
+  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
+  final min = t.minute.toString().padLeft(2, '0');
+  return '$h:$min ${t.hour < 12 ? 'AM' : 'PM'}';
+}
+
+/// One chat message: own messages right in lime, others left in a dark
+/// bubble with avatar + name (suppressed when grouped with the previous).
+class _ChatBubble extends StatelessWidget {
+  final ChatMessage message;
+  final bool mine;
+  final bool grouped;
+  const _ChatBubble(
+      {required this.message, required this.mine, required this.grouped});
+
+  @override
+  Widget build(BuildContext context) {
+    final maxBubble = MediaQuery.sizeOf(context).width * 0.72;
+    final bubble = Container(
+      constraints: BoxConstraints(maxWidth: maxBubble),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: mine ? lime : panel2,
+        borderRadius: BorderRadius.only(
+          topLeft: const Radius.circular(16),
+          topRight: const Radius.circular(16),
+          bottomLeft: Radius.circular(mine || grouped ? 16 : 4),
+          bottomRight: Radius.circular(mine && !grouped ? 4 : 16),
+        ),
+        border: mine ? null : Border.all(color: borderColor),
+      ),
+      child: Text(
+        message.text,
+        style: TextStyle(
+          color: mine ? Colors.black : const Color(0xFFF4F7EC),
+          fontSize: 14.5,
+          height: 1.3,
+        ),
+      ),
+    );
+    final meta = Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(_chatTime(message.at),
+            style: const TextStyle(color: muted, fontSize: 10.5)),
+        if (message.pending) ...[
+          const SizedBox(width: 4),
+          const Icon(Icons.schedule, size: 11, color: muted),
+        ],
+      ]),
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(top: grouped ? 2 : 10),
+      child: Row(
+        mainAxisAlignment:
+            mine ? MainAxisAlignment.end : MainAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (!mine) ...[
+            if (grouped)
+              const SizedBox(width: 30)
+            else
+              avatar(message.fromName, message.avatarColor, radius: 15),
+            const SizedBox(width: 8),
+          ],
+          Flexible(
+            child: Opacity(
+              opacity: message.pending ? 0.65 : 1,
+              child: Column(
+                crossAxisAlignment:
+                    mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                children: [
+                  if (!mine && !grouped)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4, bottom: 3),
+                      child: Text(message.fromName,
+                          style: TextStyle(
+                              color: hexColor(message.avatarColor),
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800)),
+                    ),
+                  bubble,
+                  meta,
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
