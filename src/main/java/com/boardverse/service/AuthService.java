@@ -17,7 +17,7 @@ import java.util.Optional;
 
 /**
  * Registration/login with BCrypt password hashing and a compact HMAC-SHA256
- * JWT (header.payload.signature, 7-day expiry). Hand-rolled to keep the
+ * JWT (header.payload.signature, 30-day expiry). Hand-rolled to keep the
  * dependency list tiny; swap for spring-security + a JWT library if you grow.
  * Secret comes from BOARDVERSE_JWT_SECRET (dev default in application.properties).
  */
@@ -62,7 +62,7 @@ public class AuthService {
     public String issueToken(User user) {
         try {
             String header = b64(json.writeValueAsBytes(Map.of("alg", "HS256", "typ", "JWT")));
-            long exp = Instant.now().getEpochSecond() + 7 * 24 * 3600;
+            long exp = Instant.now().getEpochSecond() + 30L * 24 * 3600;
             String payload = b64(json.writeValueAsBytes(Map.of(
                     "sub", String.valueOf(user.getId()),
                     "username", user.getUsername(),

@@ -23,6 +23,9 @@ String get wsUrl {
 
 /// Thin REST client. Realtime goes over WebSocket (see app_state.dart).
 class Api {
+  Api({http.Client? client}) : _client = client ?? http.Client();
+
+  final http.Client _client;
   String? token;
 
   Map<String, String> get _headers => {
@@ -31,18 +34,18 @@ class Api {
       };
 
   Future<dynamic> get(String path) async {
-    final res = await http.get(Uri.parse('$apiBase$path'), headers: _headers);
+    final res = await _client.get(Uri.parse('$apiBase$path'), headers: _headers);
     return _decode(res);
   }
 
   Future<dynamic> post(String path, [Map<String, dynamic>? body]) async {
-    final res = await http.post(Uri.parse('$apiBase$path'),
+    final res = await _client.post(Uri.parse('$apiBase$path'),
         headers: _headers, body: jsonEncode(body ?? {}));
     return _decode(res);
   }
 
   Future<dynamic> put(String path, Map<String, dynamic> body) async {
-    final res = await http.put(Uri.parse('$apiBase$path'),
+    final res = await _client.put(Uri.parse('$apiBase$path'),
         headers: _headers, body: jsonEncode(body));
     return _decode(res);
   }
@@ -53,7 +56,7 @@ class Api {
       final message = (data is Map && data['error'] != null)
           ? '${data['error']}'
           : 'Request failed (${res.statusCode})';
-      throw ApiException(message);
+      throw ApiException(message, statusCode: res.statusCode);
     }
     return data;
   }
@@ -61,7 +64,8 @@ class Api {
 
 class ApiException implements Exception {
   final String message;
-  ApiException(this.message);
+  final int? statusCode;
+  ApiException(this.message, {this.statusCode});
   @override
   String toString() => message;
 }

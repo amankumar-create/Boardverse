@@ -12,9 +12,20 @@ import 'models.dart';
 /// Single ChangeNotifier holding session, realtime connection and screen data.
 /// REST for CRUD, WebSocket for rooms/moves/chat/presence/feed pushes.
 class AppState extends ChangeNotifier {
-  AppState({bool lightTheme = false}) : _lightTheme = lightTheme;
+  AppState({
+    bool lightTheme = false,
+    Api? api,
+    String? savedToken,
+    this.enableRealtime = true,
+  })  : _lightTheme = lightTheme,
+        api = api ?? Api(),
+        _savedToken = savedToken,
+        restoringSession = savedToken != null;
 
-  final Api api = Api();
+  final Api api;
+
+  /// False only in tests, where opening a real socket would leak timers.
+  final bool enableRealtime;
 
   // ---------- theme ----------
   static const _themePrefKey = 'boardverse_light_theme';
@@ -46,6 +57,104 @@ class AppState extends ChangeNotifier {
   User? me;
   bool get loggedIn => me != null;
 
+  // ---------- persisted session ----------
+  static const _tokenPrefKey = 'boardverse_token';
+  static const _userPrefKey = 'boardverse_user';
+  final String? _savedToken;
+
+  /// True while a saved token is being validated on app start; the root
+  /// shows a splash instead of flashing the auth screen.
+  bool restoringSession;
+
+  /// Saved JWT, read before runApp (with the theme) so a returning user
+  /// goes straight to the splash -> shell path, never the login form.
+  static Future<String?> loadSavedToken() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final token = prefs.getString(_tokenPrefKey);
+      return (token == null || token.isEmpty) ? null : token;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _persistSession() {
+    final token = api.token;
+    final user = me;
+    if (token == null || user == null) return;
+    SharedPreferences.getInstance().then((prefs) {
+      prefs.setString(_tokenPrefKey, token);
+      prefs.setString(_userPrefKey, jsonEncode(user.toJson()));
+    }).catchError((_) {});
+  }
+
+  Future<void> _clearPersistedSession() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_tokenPrefKey);
+      await prefs.remove(_userPrefKey);
+    } catch (_) {}
+  }
+
+  /// Validate the saved token against GET /api/me. A 401/403 means it
+  /// expired or was revoked: clear it and fall through to auth. A
+  /// network failure (server waking from sleep) is not proof the token
+  /// is bad, so restore from the cached user and let the websocket
+  /// reconnect loop sort itself out.
+  Future<void> restoreSession() async {
+    final token = _savedToken ?? await loadSavedToken();
+    if (token == null) {
+      restoringSession = false;
+      notifyListeners();
+      return;
+    }
+    restoringSession = true;
+    notifyListeners();
+    api.token = token;
+    try {
+      final data = await api.get('/api/me');
+      me = User.fromJson(Map<String, dynamic>.from(data as Map));
+      _persistSession(); // refresh cached profile
+    } on ApiException catch (e) {
+      if (e.statusCode == 401 || e.statusCode == 403) {
+        api.token = null;
+        me = null;
+        await _clearPersistedSession();
+        restoringSession = false;
+        notifyListeners();
+        return;
+      }
+      await _restoreCachedUser();
+    } catch (_) {
+      await _restoreCachedUser();
+    }
+    if (me == null) {
+      // No cached user to fall back on: treat as logged out.
+      api.token = null;
+      await _clearPersistedSession();
+      restoringSession = false;
+      notifyListeners();
+      return;
+    }
+    _wantConnection = true;
+    _reconnectAttempts = 0;
+    _connectWs();
+    refreshLobby().catchError((_) {});
+    restoringSession = false;
+    notifyListeners();
+  }
+
+  Future<void> _restoreCachedUser() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_userPrefKey);
+      if (raw != null) {
+        me = User.fromJson(
+            Map<String, dynamic>.from(jsonDecode(raw) as Map));
+      }
+    } catch (_) {}
+  }
+
   List<GameInfo> games = [];
   List<Room> openRooms = [];
   Set<String> online = {};
@@ -76,6 +185,53 @@ class AppState extends ChangeNotifier {
   // True between tapping create/join and the ROOM_UPDATE that enters us:
   // lets us adopt a room whose code differs from the previous currentRoom.
   bool _enteringRoom = false;
+  bool get enteringRoom => _enteringRoom;
+  // 'join' or 'create': where to land if entering fails.
+  String _enteringKind = 'join';
+  Timer? _enteringTimer;
+
+  /// Bumped every time entering a room fails (server ERROR or timeout).
+  /// The shell watches this to leave the "Entering room…" screen and
+  /// return to the Rooms tab (join) or Play tab (create); without it a
+  /// bad code left the spinner up forever.
+  int roomEntryFailureSeq = 0;
+  bool lastEntryFailureWasJoin = true;
+
+  void _beginEntering(String kind) {
+    _enteringRoom = true;
+    _enteringKind = kind;
+    _enteringTimer?.cancel();
+    // Safety net: if neither ROOM_UPDATE nor ERROR arrives (dead
+    // socket, lost message), don't spin forever.
+    _enteringTimer = Timer(const Duration(seconds: 8), () {
+      if (!_enteringRoom) return;
+      _failEntering("Couldn't enter room 🚪");
+    });
+  }
+
+  void _endEntering() {
+    _enteringRoom = false;
+    _enteringTimer?.cancel();
+    _enteringTimer = null;
+  }
+
+  void _failEntering(String message) {
+    _endEntering();
+    _pendingRoomAction = null;
+    lastError = message;
+    lastEntryFailureWasJoin = _enteringKind == 'join';
+    roomEntryFailureSeq++;
+    notifyListeners();
+  }
+
+  /// Playful, minimal versions of the server's entry errors.
+  static String _friendlyEntryError(String? message) {
+    final m = message ?? '';
+    if (m.startsWith('Room not found')) return 'Room not found 🚪';
+    if (m == 'Room is full') return 'Room is full 🚪';
+    if (m == 'Game already started') return 'Game already started 🚪';
+    return m.isEmpty ? "Couldn't enter room 🚪" : m;
+  }
   // Create/join tapped while the socket was down; sent on next WELCOME.
   Map<String, dynamic>? _pendingRoomAction;
   // Chat texts queued while offline, flushed after rejoining on reconnect.
@@ -107,8 +263,9 @@ class AppState extends ChangeNotifier {
     me = User.fromJson(Map<String, dynamic>.from(data['user'] as Map));
     _wantConnection = true;
     _reconnectAttempts = 0;
+    _persistSession();
     _connectWs();
-    refreshLobby();
+    refreshLobby().catchError((_) {});
     // Feed tab removed (Rooms took its place); feed plumbing below stays
     // dormant server- and client-side for a possible return.
     notifyListeners();
@@ -124,13 +281,12 @@ class AppState extends ChangeNotifier {
     api.token = null;
     me = null;
     currentRoom = null;
-    _enteringRoom = false;
+    _endEntering();
     _pendingRoomAction = null;
     _pendingChat.clear();
     _confirmedState = null;
     _optimisticRoomCode = null;
-    _confirmedState = null;
-    _optimisticRoomCode = null;
+    _clearPersistedSession();
     chat.clear();
     dmConversations.clear();
     dmUnread = {};
@@ -141,7 +297,7 @@ class AppState extends ChangeNotifier {
 
   // ---------- websocket ----------
   void _connectWs() {
-    if (!_wantConnection || api.token == null) return;
+    if (!enableRealtime || !_wantConnection || api.token == null) return;
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
     _sub?.cancel();
@@ -250,7 +406,7 @@ class AppState extends ChangeNotifier {
             currentRoom!.code == room.code) {
           if (currentRoom?.code != room.code) chat.clear();
           currentRoom = room;
-          _enteringRoom = false;
+          _endEntering();
           // Server state supersedes any optimistic move: confirmation,
           // bot reply and divergence all land here with no flicker back.
           _confirmedState = null;
@@ -308,8 +464,13 @@ class AppState extends ChangeNotifier {
         }
         break;
       case 'ERROR':
-        lastError = msg['message'] as String?;
-        _enteringRoom = false;
+        if (_enteringRoom) {
+          // Join/create rejected (bad code, full, started, ...): exit
+          // the entering screen instead of spinning forever.
+          _failEntering(_friendlyEntryError(msg['message'] as String?));
+        } else {
+          lastError = msg['message'] as String?;
+        }
         // Move rejected: roll the board back to the confirmed state.
         if (_optimisticRoomCode != null &&
             currentRoom?.code == _optimisticRoomCode) {
@@ -328,6 +489,9 @@ class AppState extends ChangeNotifier {
     return e;
   }
 
+  @visibleForTesting
+  void debugHandleWsMessage(Map<String, dynamic> msg) => _onWsMessage(msg);
+
   // ---------- lobby / rooms ----------
   Future<void> refreshLobby() async {
     final data = await api.get('/api/games') as List;
@@ -345,7 +509,7 @@ class AppState extends ChangeNotifier {
       {required bool vsBot, int roomSize = 0, int rounds = 0}) {
     chat.clear();
     _pendingChat.clear();
-    _enteringRoom = true;
+    _beginEntering('create');
     final action = {
       'type': 'CREATE_ROOM',
       'gameId': gameId,
@@ -359,7 +523,7 @@ class AppState extends ChangeNotifier {
   void joinRoom(String code) {
     chat.clear();
     _pendingChat.clear();
-    _enteringRoom = true;
+    _beginEntering('join');
     final action = {'type': 'JOIN_ROOM', 'code': code.trim().toUpperCase()};
     if (!wsConnected || !_send(action)) _pendingRoomAction = action;
   }
@@ -433,7 +597,7 @@ class AppState extends ChangeNotifier {
       _send({'type': 'LEAVE_ROOM', 'code': currentRoom!.code});
     }
     currentRoom = null;
-    _enteringRoom = false;
+    _endEntering();
     _pendingRoomAction = null;
     _pendingChat.clear();
     _confirmedState = null;
@@ -520,6 +684,7 @@ class AppState extends ChangeNotifier {
       'avatarColor': avatarColor,
     });
     me = User.fromJson(Map<String, dynamic>.from(data as Map));
+    _persistSession();
     notifyListeners();
   }
 

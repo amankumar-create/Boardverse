@@ -40,7 +40,8 @@ Widget _app(AppState state, {VoidCallback? onEnterRoom}) =>
     );
 
 void main() {
-  testWidgets('lobby shows vector tiles with names only (joining moved to Rooms)',
+  testWidgets(
+      'lobby shows vector tiles with names only (joining moved to Rooms)',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -101,7 +102,8 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     var entered = false;
-    await tester.pumpWidget(_app(_state(), onEnterRoom: () => entered = true));
+    final state = _state();
+    await tester.pumpWidget(_app(state, onEnterRoom: () => entered = true));
     await tester.pump();
 
     await tester.tap(find.text('Chess'));
@@ -113,6 +115,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(entered, isTrue);
     expect(find.text('Players'), findsNothing); // sheet dismissed
+    state.leaveRoom(); // cancel the entering-room timeout
   });
 
   testWidgets('Punchline sheet: number-only chips, aligned headings',

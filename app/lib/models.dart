@@ -23,6 +23,17 @@ class User {
         points = (j['points'] as num?)?.toInt() ?? 0,
         wins = (j['wins'] as num?)?.toInt() ?? 0,
         gamesPlayed = (j['gamesPlayed'] as num?)?.toInt() ?? 0;
+
+  Json toJson() => {
+        'id': id,
+        'username': username,
+        'displayName': displayName,
+        'bio': bio,
+        'avatarColor': avatarColor,
+        'points': points,
+        'wins': wins,
+        'gamesPlayed': gamesPlayed,
+      };
 }
 
 class GameInfo {

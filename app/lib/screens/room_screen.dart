@@ -82,6 +82,31 @@ class _RoomScreenState extends State<RoomScreen> {
           CircularProgressIndicator(color: context.pal.fg(lime)),
           const SizedBox(height: 14),
           Text('Entering room…', style: TextStyle(color: context.pal.muted)),
+          const SizedBox(height: 22),
+          Semantics(
+            button: true,
+            label: 'Back',
+            child: PressableScale(
+              onTap: () {
+                state.leaveRoom();
+                widget.onLeave();
+              },
+              child: Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                decoration: BoxDecoration(
+                  color: context.pal.panel2,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(Icons.arrow_back_rounded, size: 18),
+                  SizedBox(width: 6),
+                  Text('Back',
+                      style: TextStyle(fontWeight: FontWeight.w900)),
+                ]),
+              ),
+            ),
+          ),
         ]),
       );
     }

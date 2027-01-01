@@ -73,6 +73,14 @@ class RoomServiceTest {
     }
 
     @Test
+    void joinWithUnknownCodeThrowsRoomNotFound() throws Exception {
+        RoomService svc = rooms();
+        var e = assertThrows(IllegalArgumentException.class,
+                () -> svc.joinRoom(user(1, "Aman"), "NOPE42"));
+        assertTrue(e.getMessage().startsWith("Room not found"));
+    }
+
+    @Test
     void aiRoomFillsChosenSizeWithBotsAndStarts() throws Exception {
         RoomService svc = rooms();
         var room = svc.createRoom(user(1, "Aman"), "ludo", true, 4);

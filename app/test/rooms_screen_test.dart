@@ -67,7 +67,8 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     var entered = false;
-    await tester.pumpWidget(_app(_state(), onEnterRoom: () => entered = true));
+    final state = _state();
+    await tester.pumpWidget(_app(state, onEnterRoom: () => entered = true));
     await tester.pump();
 
     expect(find.text('Rooms'), findsOneWidget);
@@ -90,6 +91,7 @@ void main() {
     await tester.pump();
     expect(entered, isTrue);
     expect(tester.takeException(), isNull);
+    state.leaveRoom(); // cancel the entering-room timeout
   });
 
   testWidgets('join-by-code bar pinned at bottom while list scrolls',
@@ -124,6 +126,7 @@ void main() {
     await tester.pump();
     expect(entered, isTrue);
     expect(tester.takeException(), isNull);
+    state.leaveRoom(); // cancel the entering-room timeout
   });
 
   testWidgets('empty rooms shows minimal empty state, code bar still there',

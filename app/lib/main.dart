@@ -13,9 +13,12 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final lightTheme = await AppState.loadLightTheme();
+  final savedToken = await AppState.loadSavedToken();
   runApp(
     ChangeNotifierProvider(
-      create: (_) => AppState(lightTheme: lightTheme),
+      create: (_) =>
+          AppState(lightTheme: lightTheme, savedToken: savedToken)
+            ..restoreSession(),
       child: const BoardVerseApp(),
     ),
   );
@@ -41,8 +44,20 @@ class _Root extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final loggedIn = context.watch<AppState>().loggedIn;
-    return loggedIn ? const _Shell() : const AuthScreen();
+    final state = context.watch<AppState>();
+    if (state.restoringSession) {
+      // Validating the saved login: brief splash, no auth flash.
+      return Scaffold(
+        body: Center(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('🎲', style: TextStyle(fontSize: 56)),
+            const SizedBox(height: 18),
+            CircularProgressIndicator(color: context.pal.fg(lime)),
+          ]),
+        ),
+      );
+    }
+    return state.loggedIn ? const _Shell() : const AuthScreen();
   }
 }
 
@@ -57,11 +72,28 @@ class _Shell extends StatefulWidget {
 class _ShellState extends State<_Shell> {
   int tab = 0;
   bool inRoom = false;
+  int _seenEntryFailureSeq = 0;
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final me = state.me!;
+
+    // Entering a room failed (bad code, full, started, timeout): leave
+    // the "Entering room…" spinner and land back on Rooms (join) or
+    // Play (create). The error itself surfaces as a snackbar below.
+    if (state.roomEntryFailureSeq != _seenEntryFailureSeq) {
+      _seenEntryFailureSeq = state.roomEntryFailureSeq;
+      final wasJoin = state.lastEntryFailureWasJoin;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            inRoom = false;
+            tab = wasJoin ? 1 : 0;
+          });
+        }
+      });
+    }
 
     // Surface websocket errors (illegal move, room full, ...) as snackbars.
     final error = state.lastError;
