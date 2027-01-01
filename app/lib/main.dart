@@ -3,7 +3,7 @@ import 'package:provider/provider.dart';
 
 import 'app_state.dart';
 import 'screens/auth_screen.dart';
-import 'screens/feed_screen.dart';
+import 'screens/rooms_screen.dart';
 import 'screens/lobby_screen.dart';
 import 'screens/profile_sheet.dart';
 import 'screens/room_screen.dart';
@@ -43,7 +43,7 @@ class _Root extends StatelessWidget {
   }
 }
 
-/// App shell: bottom navigation (Lobby / Feed / Friends / Ranks / Profile).
+/// App shell: bottom navigation (Play / Rooms / Friends / Ranks / Me).
 /// The game room takes over the body while you're in one.
 class _Shell extends StatefulWidget {
   const _Shell();
@@ -112,7 +112,7 @@ class _ShellState extends State<_Shell> {
               index: tab,
               children: [
                 LobbyScreen(onEnterRoom: () => setState(() => inRoom = true)),
-                const FeedScreen(),
+                RoomsScreen(onEnterRoom: () => setState(() => inRoom = true)),
                 const FriendsScreen(),
                 const RanksScreen(),
                 const ProfileScreen(),
@@ -142,7 +142,7 @@ class PlayfulNav extends StatelessWidget {
 
   static const _tabs = [
     (Icons.sports_esports, 'Play', lime),
-    (Icons.dynamic_feed, 'Feed', coral),
+    (Icons.meeting_room, 'Rooms', orange),
     (Icons.people, 'Friends', sky),
     (Icons.emoji_events, 'Ranks', gold),
     (Icons.person, 'Me', violet),

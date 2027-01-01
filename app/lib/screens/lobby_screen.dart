@@ -6,23 +6,13 @@ import '../games/game_tiles.dart';
 import '../models.dart';
 import '../theme.dart';
 
-class LobbyScreen extends StatefulWidget {
+/// Home: game tiles only. Joining lives in the Rooms tab (active rooms +
+/// join-by-code pinned at its bottom).
+class LobbyScreen extends StatelessWidget {
   final VoidCallback onEnterRoom;
   const LobbyScreen({super.key, required this.onEnterRoom});
-  @override
-  State<LobbyScreen> createState() => _LobbyScreenState();
-}
 
-class _LobbyScreenState extends State<LobbyScreen> {
-  final joinCode = TextEditingController();
-
-  @override
-  void dispose() {
-    joinCode.dispose();
-    super.dispose();
-  }
-
-  void _openGameSheet(GameInfo game) {
+  void _openGameSheet(BuildContext context, GameInfo game) {
     final state = context.read<AppState>();
     showModalBottomSheet<void>(
       context: context,
@@ -36,13 +26,13 @@ class _LobbyScreenState extends State<LobbyScreen> {
           Navigator.of(context).pop();
           state.createRoom(game.id,
               vsBot: true, roomSize: roomSize, rounds: rounds);
-          widget.onEnterRoom();
+          onEnterRoom();
         },
         onCreateRoom: (roomSize, rounds) {
           Navigator.of(context).pop();
           state.createRoom(game.id,
               vsBot: false, roomSize: roomSize, rounds: rounds);
-          widget.onEnterRoom();
+          onEnterRoom();
         },
       ),
     );
@@ -89,118 +79,9 @@ class _LobbyScreenState extends State<LobbyScreen> {
                     itemCount: state.games.length,
                     itemBuilder: (_, i) => GameTile(
                       game: state.games[i],
-                      onTap: () => _openGameSheet(state.games[i]),
+                      onTap: () => _openGameSheet(context, state.games[i]),
                     ),
                   ),
-                const SizedBox(height: 22),
-                // Join by code: one pill input + one round go button.
-                Row(children: [
-                  Expanded(
-                    child: TextField(
-                      controller: joinCode,
-                      textCapitalization: TextCapitalization.characters,
-                      maxLength: 6,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 3),
-                      decoration: const InputDecoration(
-                        hintText: 'CODE',
-                        counterText: '',
-                        prefixIcon: Icon(Icons.key, color: orange),
-                      ),
-                      onSubmitted: (_) => _join(state),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Semantics(
-                    button: true,
-                    label: 'Join room',
-                    child: PressableScale(
-                      onTap: () => _join(state),
-                      child: Container(
-                        width: 56,
-                        height: 56,
-                        decoration: const BoxDecoration(
-                            color: orange, shape: BoxShape.circle),
-                        child: const Icon(Icons.arrow_forward,
-                            color: Colors.black, size: 27),
-                      ),
-                    ),
-                  ),
-                ]),
-                if (state.openRooms.isNotEmpty) ...[
-                  const SizedBox(height: 22),
-                  const SectionHeader(
-                      icon: Icons.bolt, color: orange, label: 'Live'),
-                  const SizedBox(height: 12),
-                  // Open rooms as tappable avatar chips, not text rows.
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(children: [
-                      for (final room in state.openRooms)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 12),
-                          child: Semantics(
-                            button: true,
-                            label:
-                                'Join ${room.gameName} room ${room.code}, ${room.seats.length} of ${room.maxPlayers} players',
-                            child: PressableScale(
-                              onTap: () {
-                                state.joinRoom(room.code);
-                                widget.onEnterRoom();
-                              },
-                              child: Container(
-                                width: 118,
-                                padding: const EdgeInsets.all(12),
-                                decoration: BoxDecoration(
-                                  color: gameAccent(room.gameId)
-                                      .withValues(alpha: 0.14),
-                                  borderRadius: BorderRadius.circular(24),
-                                ),
-                                child: Column(children: [
-                                  Text(
-                                      state.games
-                                          .where((g) => g.id == room.gameId)
-                                          .map((g) => g.icon)
-                                          .firstWhere((_) => true,
-                                              orElse: () => '🎲'),
-                                      style: const TextStyle(fontSize: 30)),
-                                  const SizedBox(height: 6),
-                                  // Seat dots: filled = taken.
-                                  Wrap(
-                                    alignment: WrapAlignment.center,
-                                    children: [
-                                      for (var i = 0; i < room.maxPlayers; i++)
-                                        Container(
-                                          width: 9,
-                                          height: 9,
-                                          margin: const EdgeInsets.symmetric(
-                                              horizontal: 2),
-                                          decoration: BoxDecoration(
-                                            shape: BoxShape.circle,
-                                            color: i < room.seats.length
-                                                ? gameAccent(room.gameId)
-                                                : panel2,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(room.code,
-                                      style: TextStyle(
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 2,
-                                          color: gameAccent(room.gameId))),
-                                ]),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ]),
-                  ),
-                ],
               ],
             ),
           );
@@ -209,11 +90,6 @@ class _LobbyScreenState extends State<LobbyScreen> {
     );
   }
 
-  void _join(AppState state) {
-    if (joinCode.text.trim().isEmpty) return;
-    state.joinRoom(joinCode.text);
-    widget.onEnterRoom();
-  }
 }
 
 /// Tap-a-tile sheet: choose room size, then Play with AI (bots fill the

@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 /// every section and game now owns a candy accent so the app reads by
 /// colour + icon instead of by reading boxes of text.
 const lime = Color(0xFFB4FF39); // primary CTA / play
-const coral = Color(0xFFFF7A59); // feed
+const coral = Color(0xFFFF7A59); // ludo / warm accents
 const sky = Color(0xFF4DC9FF); // friends
 const gold = Color(0xFFFFD23F); // ranks / wins
 const violet = Color(0xFFB388FF); // profile

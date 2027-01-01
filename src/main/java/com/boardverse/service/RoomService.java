@@ -308,9 +308,20 @@ public class RoomService {
         return view;
     }
 
+    /**
+     * Rooms tab list: every WAITING room (joinable) plus live all-human
+     * games (shown with a LIVE badge, not joinable). Bot games are private
+     * practice, not lobby activity, so PLAYING rooms with bots are hidden;
+     * FINISHED rooms drop off. Joinable rooms sort first.
+     */
     public List<Map<String, Object>> openRooms() {
         return rooms.values().stream()
-                .filter(r -> "WAITING".equals(r.status))
+                .filter(r -> "WAITING".equals(r.status)
+                        || ("PLAYING".equals(r.status)
+                            && r.seats.stream().noneMatch(Seat::bot)))
+                .sorted(Comparator
+                        .comparingInt((Room r) -> "WAITING".equals(r.status) ? 0 : 1)
+                        .thenComparing(r -> r.code))
                 .map(r -> {
                     Map<String, Object> v = roomView(r);
                     v.remove("state");

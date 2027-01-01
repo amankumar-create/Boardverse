@@ -17,13 +17,13 @@ void main() {
             PlayfulNav(tab: 1, unread: 3, onTap: (i) => tapped = i),
       ),
     ));
-    for (final label in ['Play', 'Feed', 'Friends', 'Ranks', 'Me']) {
+    for (final label in ['Play', 'Rooms', 'Friends', 'Ranks', 'Me']) {
       expect(find.text(label), findsNothing, reason: 'no visible $label');
       expect(find.bySemanticsLabel(label), findsOneWidget);
     }
     const icons = [
       Icons.sports_esports,
-      Icons.dynamic_feed,
+      Icons.meeting_room,
       Icons.people,
       Icons.emoji_events,
       Icons.person,

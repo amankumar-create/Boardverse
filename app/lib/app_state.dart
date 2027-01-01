@@ -57,8 +57,8 @@ class AppState extends ChangeNotifier {
 
   // ---------- auth ----------
   Future<void> login(String username, String password) async {
-    final data = await api.post(
-        '/api/auth/login', {'username': username, 'password': password});
+    final data = await api
+        .post('/api/auth/login', {'username': username, 'password': password});
     _onAuth(data);
   }
 
@@ -79,7 +79,8 @@ class AppState extends ChangeNotifier {
     _reconnectAttempts = 0;
     _connectWs();
     refreshLobby();
-    refreshFeed();
+    // Feed tab removed (Rooms took its place); feed plumbing below stays
+    // dormant server- and client-side for a possible return.
     notifyListeners();
   }
 
@@ -183,8 +184,8 @@ class AppState extends ChangeNotifier {
         }
         // Keepalive so proxies/Render don't idle-kill the socket.
         _pingTimer?.cancel();
-        _pingTimer = Timer.periodic(const Duration(seconds: 25),
-            (_) => _send({'type': 'PING'}));
+        _pingTimer = Timer.periodic(
+            const Duration(seconds: 25), (_) => _send({'type': 'PING'}));
         // Resume where we left off: rejoin our room (server rejoin is
         // idempotent for an existing seat), or run the create/join that
         // was tapped while offline, then flush queued chat.
@@ -256,7 +257,8 @@ class AppState extends ChangeNotifier {
       case 'DM_MESSAGE':
         final message = DirectMessage.fromJson(
             Map<String, dynamic>.from(msg['message'] as Map));
-        final otherId = message.fromId == me?.id ? message.toId : message.fromId;
+        final otherId =
+            message.fromId == me?.id ? message.toId : message.fromId;
         final convo = dmConversations.putIfAbsent(otherId, () => []);
         final tag = msg['clientTag'] as String?;
         final pendingIdx = tag == null
@@ -437,8 +439,7 @@ class AppState extends ChangeNotifier {
   // ---------- friends / leaderboard / profile ----------
   Future<void> refreshFriends() async {
     friendsData = Map<String, dynamic>.from(await api.get('/api/friends'));
-    online =
-        ((friendsData['online'] as List?) ?? []).map((e) => '$e').toSet();
+    online = ((friendsData['online'] as List?) ?? []).map((e) => '$e').toSet();
     if (friendsData['dmUnread'] is Map) {
       dmUnread = (friendsData['dmUnread'] as Map)
           .map((k, v) => MapEntry('$k', (v as num).toInt()));
@@ -447,9 +448,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<List<User>> searchUsers(String query) async {
-    final data =
-        await api.get('/api/users/search?q=${Uri.encodeComponent(query)}')
-            as List;
+    final data = await api
+        .get('/api/users/search?q=${Uri.encodeComponent(query)}') as List;
     return data
         .map((e) => User.fromJson(Map<String, dynamic>.from(e as Map)))
         .toList();
@@ -496,8 +496,8 @@ class AppState extends ChangeNotifier {
     final historyIds = history.map((m) => m.id).toSet();
     // Keep pending optimistic messages the server hasn't echoed yet, and
     // any live messages newer than the fetched page.
-    final extras = existing.where((m) =>
-        m.pending || (m.id != null && !historyIds.contains(m.id)));
+    final extras = existing.where(
+        (m) => m.pending || (m.id != null && !historyIds.contains(m.id)));
     dmConversations[userId] = [...history, ...extras]
       ..sort((a, b) => a.at.compareTo(b.at));
     dmUnread.remove(userId);

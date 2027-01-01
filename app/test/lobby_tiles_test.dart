@@ -40,7 +40,7 @@ Widget _app(AppState state, {VoidCallback? onEnterRoom}) =>
     );
 
 void main() {
-  testWidgets('lobby shows vector tiles with names, join + open rooms below',
+  testWidgets('lobby shows vector tiles with names only (joining moved to Rooms)',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -65,8 +65,10 @@ void main() {
     expect(nameRect.bottom, greaterThan(tileRect.center.dy));
     expect(tileRect.width, greaterThan(150)); // 2-col grid on phone
 
-    expect(find.bySemanticsLabel('Join room'), findsOneWidget);
-    expect(find.text('CODE'), findsOneWidget);
+    // Join-by-code + open rooms moved to the Rooms tab.
+    expect(find.bySemanticsLabel('Join room'), findsNothing);
+    expect(find.text('CODE'), findsNothing);
+    expect(find.byType(TextField), findsNothing);
     expect(tester.takeException(), isNull);
   });
 

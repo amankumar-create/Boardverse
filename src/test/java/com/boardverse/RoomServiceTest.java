@@ -94,6 +94,26 @@ class RoomServiceTest {
                 "author mapping never in client state");
     }
 
+    @Test
+    void openRoomsListsWaitingAndLiveHumanGamesButNotBotGames() throws Exception {
+        RoomService svc = rooms();
+        var waiting = svc.createRoom(user(1, "Aman"), "ludo", false, 4);
+        var live = svc.createRoom(user(2, "Priya"), "chess", false, 2);
+        svc.joinRoom(user(3, "Rohan"), (String) svc.roomView(live).get("code"));
+        svc.startRoom(user(2, "Priya"), (String) svc.roomView(live).get("code"));
+        svc.createRoom(user(4, "Solo"), "chess", true, 2); // bot game: hidden
+
+        var listed = svc.openRooms();
+        assertEquals(2, listed.size());
+        // Joinable (WAITING) first, live human game second with LIVE status.
+        assertEquals(svc.roomView(waiting).get("code"), listed.get(0).get("code"));
+        assertEquals("WAITING", listed.get(0).get("status"));
+        assertEquals(svc.roomView(live).get("code"), listed.get(1).get("code"));
+        assertEquals("PLAYING", listed.get(1).get("status"));
+        assertEquals("2", listed.get(1).get("hostId"));
+        assertFalse(listed.get(0).containsKey("state"), "no game state in lobby list");
+    }
+
     private String roomViewStatus(RoomService svc, RoomService.Room room) {
         return (String) svc.roomView(room).get("status");
     }
