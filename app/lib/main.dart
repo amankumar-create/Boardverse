@@ -99,11 +99,7 @@ class _ShellState extends State<_Shell> {
                 ),
                 const SizedBox(width: 10),
                 UserAvatar(user: me, radius: 15),
-                IconButton(
-                  icon: const Icon(Icons.logout),
-                  tooltip: 'Logout',
-                  onPressed: state.logout,
-                ),
+                const SizedBox(width: 12),
               ],
             ),
       body: inRoom

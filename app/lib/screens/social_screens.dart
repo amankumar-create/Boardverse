@@ -530,8 +530,43 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 style: const TextStyle(
                     color: lime, fontSize: 20, fontWeight: FontWeight.w900)),
           ],
+          const SizedBox(height: 34),
+          OutlinedButton.icon(
+            onPressed: () => _confirmLogout(context, state),
+            icon: const Icon(Icons.logout_rounded, size: 19),
+            label: const Text('Logout'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: coral,
+              side: BorderSide(color: coral.withValues(alpha: 0.55)),
+              padding: const EdgeInsets.symmetric(vertical: 15),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999)),
+              textStyle:
+                  const TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+            ),
+          ),
         ],
       ),
     );
+  }
+
+  Future<void> _confirmLogout(BuildContext context, AppState state) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Logout? 👋'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Stay'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Logout'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) state.logout();
   }
 }

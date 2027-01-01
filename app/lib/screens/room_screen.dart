@@ -260,7 +260,6 @@ class _RoomScreenState extends State<RoomScreen> {
               minimumSize: const Size(0, 36),
               maximumSize: const Size(double.infinity, 36),
               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              visualDensity: VisualDensity.compact,
               alignment: Alignment.center,
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(999)),

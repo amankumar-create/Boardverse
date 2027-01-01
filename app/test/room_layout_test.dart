@@ -64,7 +64,16 @@ void main() {
     // Compact header + chips, no big title block.
     expect(find.text('Chess'), findsOneWidget);
     expect(find.text('ADXQV2'), findsOneWidget);
-    expect(find.text('← Leave'), findsOneWidget);
+    expect(find.text('Leave'), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back_rounded), findsOneWidget);
+    // Leave button flush with the room-code pill: same height, same centre.
+    final leaveButton = find.ancestor(
+        of: find.text('Leave'), matching: find.byType(OutlinedButton));
+    expect(tester.getSize(leaveButton).height, 36);
+    expect(tester.getCenter(leaveButton).dy,
+        closeTo(tester.getCenter(find.text('ADXQV2')).dy, 0.5));
+    // Right-aligned with the same 12px inset as the left edge.
+    expect(tester.getTopRight(leaveButton).dx, closeTo(390 - 12, 0.5));
     expect(find.text('aman69'), findsWidgets);
     expect(find.text('BoardBot'), findsWidgets);
     expect(tester.getTopLeft(find.text('Chess')).dy, lessThan(40));
