@@ -18,7 +18,7 @@ class GameTile extends StatelessWidget {
     return PressableScale(
       onTap: onTap,
       child: Material(
-        color: Colors.black,
+        color: context.pal.base,
         borderRadius: BorderRadius.circular(28),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -34,7 +34,9 @@ class GameTile extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CustomPaint(painter: gameTilePainter(game.id)),
+                CustomPaint(
+                    painter:
+                        gameTilePainter(game.id, light: context.pal.light)),
                 // Soft dark gradient so the name stays readable over art.
                 const DecoratedBox(
                   decoration: BoxDecoration(
@@ -92,36 +94,42 @@ class GameTile extends StatelessWidget {
 
 /// The vector artwork painter for a game — reused by the waiting-room
 /// centre stage so the lobby art matches the home tile exactly.
-CustomPainter gameTilePainter(String gameId) => switch (gameId) {
-      'chess' => const _ChessTilePainter(),
-      'ludo' => const _LudoTilePainter(),
-      'snakes-and-ladders' => const _SnakesTilePainter(),
-      'connect-four' => const _ConnectFourTilePainter(),
-      'tic-tac-toe' => const _TicTacToeTilePainter(),
-      'punchline' => const _PunchlineTilePainter(),
-      _ => const _DiceTilePainter(),
+CustomPainter gameTilePainter(String gameId, {bool light = false}) =>
+    switch (gameId) {
+      'chess' => _ChessTilePainter(light),
+      'ludo' => _LudoTilePainter(light),
+      'snakes-and-ladders' => _SnakesTilePainter(light),
+      'connect-four' => _ConnectFourTilePainter(light),
+      'tic-tac-toe' => _TicTacToeTilePainter(light),
+      'punchline' => _PunchlineTilePainter(light),
+      _ => _DiceTilePainter(light),
     };
 
 /// Shared helpers in a 0..100 unit space, scaled to the tile.
 abstract class _TilePainter extends CustomPainter {
-  const _TilePainter();
+  /// Light base: cream backdrop instead of near-black; saturated art
+  /// stays, pale/white elements deepen so nothing washes out.
+  final bool light;
+  const _TilePainter(this.light);
 
   void paintArt(Canvas canvas, double u); // u = size.width / 100
 
   @override
   void paint(Canvas canvas, Size size) {
     final u = size.width / 100;
-    // Backdrop: near-black panel with a faint radial lime glow top-left.
+    // Backdrop: near-black (dark) or warm cream (light), faint radial
+    // lime glow top-left either way.
     canvas.drawRect(
       Offset.zero & size,
-      Paint()..color = const Color(0xFF0B0F04),
+      Paint()
+        ..color = light ? const Color(0xFFFFF3DF) : const Color(0xFF0B0F04),
     );
     canvas.drawCircle(
       Offset(size.width * 0.22, size.height * 0.16),
       size.width * 0.75,
       Paint()
         ..shader = RadialGradient(colors: [
-          lime.withValues(alpha: 0.16),
+          lime.withValues(alpha: light ? 0.38 : 0.16),
           lime.withValues(alpha: 0),
         ]).createShader(Rect.fromCircle(
             center: Offset(size.width * 0.22, size.height * 0.16),
@@ -131,7 +139,8 @@ abstract class _TilePainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+  bool shouldRepaint(covariant _TilePainter oldDelegate) =>
+      oldDelegate.light != light;
 
   Paint fill(Color c) => Paint()..color = c;
   Paint stroke(Color c, double w) => Paint()
@@ -155,7 +164,7 @@ abstract class _TilePainter extends CustomPainter {
 }
 
 class _ChessTilePainter extends _TilePainter {
-  const _ChessTilePainter();
+  const _ChessTilePainter(super.light);
 
   @override
   void paintArt(Canvas canvas, double u) {
@@ -231,7 +240,7 @@ class _ChessTilePainter extends _TilePainter {
 }
 
 class _LudoTilePainter extends _TilePainter {
-  const _LudoTilePainter();
+  const _LudoTilePainter(super.light);
 
   @override
   void paintArt(Canvas canvas, double u) {
@@ -254,7 +263,7 @@ class _LudoTilePainter extends _TilePainter {
         RRect.fromRectAndRadius(
             Rect.fromLTWH((pos.dx + 6) * u, (pos.dy + 6) * u, 22 * u, 22 * u),
             Radius.circular(5 * u)),
-        fill(const Color(0xFF0B0F04)),
+        fill(light ? const Color(0xFFFFFDF6) : const Color(0xFF0B0F04)),
       );
       for (final d in const [
         Offset(11.5, 11.5),
@@ -269,7 +278,8 @@ class _LudoTilePainter extends _TilePainter {
       }
     }
     // Track arms (pale cells) between yards.
-    final cell = fill(const Color(0xFFE8EFD2));
+    final cell =
+        fill(light ? const Color(0xFFC9DFA3) : const Color(0xFFE8EFD2));
     for (var i = 0; i < 3; i++) {
       for (var j = 0; j < 6; j++) {
         if (i == 1 && j > 0) continue; // coloured home column
@@ -341,7 +351,7 @@ class _LudoTilePainter extends _TilePainter {
 }
 
 class _SnakesTilePainter extends _TilePainter {
-  const _SnakesTilePainter();
+  const _SnakesTilePainter(super.light);
 
   @override
   void paintArt(Canvas canvas, double u) {
@@ -352,7 +362,7 @@ class _SnakesTilePainter extends _TilePainter {
           canvas.drawRect(
             Rect.fromLTWH(
                 (6 + c * 17.6) * u, (6 + r * 17.6) * u, 17.6 * u, 17.6 * u),
-            fill(lime.withValues(alpha: 0.07)),
+            fill(lime.withValues(alpha: light ? 0.22 : 0.07)),
           );
         }
       }
@@ -360,10 +370,12 @@ class _SnakesTilePainter extends _TilePainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(
           Rect.fromLTWH(6 * u, 6 * u, 88 * u, 88 * u), Radius.circular(6 * u)),
-      stroke(borderColor, 1.4 * u),
+      stroke(
+          light ? const Color(0xFFD8CDB8) : const Color(0xFF2A2E42), 1.4 * u),
     );
     // Ladder, right side, leaning.
-    final rail = stroke(const Color(0xFFFFD23F), 3.4 * u);
+    final rail = stroke(
+        light ? const Color(0xFFE8A100) : const Color(0xFFFFD23F), 3.4 * u);
     canvas.drawLine(Offset(66 * u, 90 * u), Offset(82 * u, 18 * u), rail);
     canvas.drawLine(Offset(80 * u, 90 * u), Offset(96 * u, 18 * u), rail);
     for (var i = 0; i < 5; i++) {
@@ -371,7 +383,8 @@ class _SnakesTilePainter extends _TilePainter {
       canvas.drawLine(
         Offset((68.5 + 13.5 * t) * u, (80 - 54 * t) * u),
         Offset((82.5 + 13.5 * t) * u, (80 - 54 * t) * u),
-        stroke(const Color(0xFFFFD23F), 2.6 * u),
+        stroke(
+            light ? const Color(0xFFE8A100) : const Color(0xFFFFD23F), 2.6 * u),
       );
     }
     // Snake: fat S-curve body with belly stripes, head top-left.
@@ -408,7 +421,7 @@ class _SnakesTilePainter extends _TilePainter {
 }
 
 class _ConnectFourTilePainter extends _TilePainter {
-  const _ConnectFourTilePainter();
+  const _ConnectFourTilePainter(super.light);
 
   @override
   void paintArt(Canvas canvas, double u) {
@@ -461,7 +474,7 @@ class _ConnectFourTilePainter extends _TilePainter {
 }
 
 class _TicTacToeTilePainter extends _TilePainter {
-  const _TicTacToeTilePainter();
+  const _TicTacToeTilePainter(super.light);
 
   @override
   void paintArt(Canvas canvas, double u) {
@@ -484,21 +497,27 @@ class _TicTacToeTilePainter extends _TilePainter {
     }
 
     // X wins on the diagonal; O fights back.
-    xMark(24.5, 24.5, lime, 7.5);
+    xMark(24.5, 24.5, light ? const Color(0xFF4C9A06) : lime, 7.5);
     oMark(50, 24.5, const Color(0xFFFF4747), 8);
     oMark(75.5, 24.5, const Color(0xFFFF4747), 8);
     oMark(24.5, 50, const Color(0xFFFF4747), 8);
-    xMark(50, 50, lime, 7.5);
-    xMark(75.5, 75.5, lime, 7.5);
+    xMark(50, 50, light ? const Color(0xFF4C9A06) : lime, 7.5);
+    xMark(75.5, 75.5, light ? const Color(0xFF4C9A06) : lime, 7.5);
     oMark(50, 75.5, const Color(0xFFFF4747), 8);
     // Winning strike.
-    canvas.drawLine(Offset(15 * u, 15 * u), Offset(85 * u, 85 * u),
-        stroke(Colors.white.withValues(alpha: 0.9), 2.4 * u));
+    canvas.drawLine(
+        Offset(15 * u, 15 * u),
+        Offset(85 * u, 85 * u),
+        stroke(
+            light
+                ? const Color(0xFF2B2B2B).withValues(alpha: 0.75)
+                : Colors.white.withValues(alpha: 0.9),
+            2.4 * u));
   }
 }
 
 class _DiceTilePainter extends _TilePainter {
-  const _DiceTilePainter();
+  const _DiceTilePainter(super.light);
 
   @override
   void paintArt(Canvas canvas, double u) {
@@ -545,7 +564,11 @@ class _DiceTilePainter extends _TilePainter {
         ..quadraticBezierTo(x * u, y * u, x * u, (y + s) * u)
         ..quadraticBezierTo(x * u, y * u, (x - s) * u, y * u)
         ..quadraticBezierTo(x * u, y * u, x * u, (y - s) * u);
-      canvas.drawPath(p, fill(lime.withValues(alpha: 0.8)));
+      canvas.drawPath(
+          p,
+          fill(light
+              ? const Color(0xFF4C9A06).withValues(alpha: 0.85)
+              : lime.withValues(alpha: 0.8)));
     }
   }
 }
@@ -553,7 +576,7 @@ class _DiceTilePainter extends _TilePainter {
 /// Punchline: big lime speech bubble with a "?", smaller bubbles laughing
 /// along — anonymous answers, one gets the votes.
 class _PunchlineTilePainter extends _TilePainter {
-  const _PunchlineTilePainter();
+  const _PunchlineTilePainter(super.light);
 
   void bubble(Canvas canvas, double u, double x, double y, double w, double h,
       Color color,
@@ -578,7 +601,8 @@ class _PunchlineTilePainter extends _TilePainter {
   void paintArt(Canvas canvas, double u) {
     // Back bubbles (other players' anonymous answers).
     bubble(canvas, u, 52, 8, 40, 26, const Color(0xFF2A3318), tailLeft: false);
-    bubble(canvas, u, 6, 58, 34, 22, Colors.white.withValues(alpha: 0.85));
+    bubble(canvas, u, 6, 58, 34, 22,
+        light ? const Color(0xFFFFD6E4) : Colors.white.withValues(alpha: 0.85));
     // Main lime bubble.
     bubble(canvas, u, 14, 16, 58, 44, pink);
     // "?" in the main bubble.
@@ -614,7 +638,11 @@ class _PunchlineTilePainter extends _TilePainter {
         ..quadraticBezierTo(x * u, y * u, x * u, (y + s) * u)
         ..quadraticBezierTo(x * u, y * u, (x - s) * u, y * u)
         ..quadraticBezierTo(x * u, y * u, x * u, (y - s) * u);
-      canvas.drawPath(p, fill(lime.withValues(alpha: 0.85)));
+      canvas.drawPath(
+          p,
+          fill(light
+              ? const Color(0xFF4C9A06).withValues(alpha: 0.85)
+              : lime.withValues(alpha: 0.85)));
     }
   }
 }

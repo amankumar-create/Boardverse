@@ -77,11 +77,11 @@ class _RoomScreenState extends State<RoomScreen> {
     final me = state.me!;
 
     if (room == null) {
-      return const Center(
+      return Center(
         child: Column(mainAxisSize: MainAxisSize.min, children: [
-          CircularProgressIndicator(color: lime),
-          SizedBox(height: 14),
-          Text('Entering room…', style: TextStyle(color: muted)),
+          CircularProgressIndicator(color: context.pal.fg(lime)),
+          const SizedBox(height: 14),
+          Text('Entering room…', style: TextStyle(color: context.pal.muted)),
         ]),
       );
     }
@@ -163,10 +163,10 @@ class _RoomScreenState extends State<RoomScreen> {
                                                   : winnerSeat.id == me.id
                                                       ? '🎉🏆 You win! +100 ⭐'
                                                       : '🏆 ${winnerSeat.displayName} wins',
-                                              style: const TextStyle(
+                                              style: TextStyle(
                                                   fontSize: 17,
                                                   fontWeight: FontWeight.w900,
-                                                  color: lime),
+                                                  color: context.pal.fg(lime)),
                                             ),
                                           ),
                                           FilledButton(
@@ -188,8 +188,8 @@ class _RoomScreenState extends State<RoomScreen> {
                                             textAlign: TextAlign.center,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                                color: lime,
+                                            style: TextStyle(
+                                                color: context.pal.fg(lime),
                                                 fontSize: 13,
                                                 fontWeight: FontWeight.w700)),
                                       ),
@@ -233,7 +233,7 @@ class _RoomScreenState extends State<RoomScreen> {
                     style: TextStyle(
                         fontSize: 17,
                         fontWeight: FontWeight.w900,
-                        color: accent,
+                        color: context.pal.fg(accent),
                         height: 1)),
               ),
               const SizedBox(width: 8),
@@ -247,7 +247,7 @@ class _RoomScreenState extends State<RoomScreen> {
                 ),
                 child: Text(room.code,
                     style: TextStyle(
-                        color: accent,
+                        color: context.pal.fg(accent),
                         fontWeight: FontWeight.w900,
                         letterSpacing: 2,
                         fontSize: 12.5,
@@ -341,20 +341,23 @@ class _RoomScreenState extends State<RoomScreen> {
       margin: const EdgeInsets.fromLTRB(12, 2, 12, 4),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: const Color(0xFF2A1A00),
+        color: context.pal.warnBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFFFB020)),
+        border: Border.all(color: context.pal.fg(const Color(0xFFFFB020))),
       ),
-      child: const Row(mainAxisSize: MainAxisSize.min, children: [
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
         SizedBox(
             width: 13,
             height: 13,
             child: CircularProgressIndicator(
-                strokeWidth: 2, color: Color(0xFFFFB020))),
-        SizedBox(width: 8),
+                strokeWidth: 2,
+                color: context.pal.fg(const Color(0xFFFFB020)))),
+        const SizedBox(width: 8),
         Flexible(
           child: Text('Reconnecting…',
-              style: TextStyle(color: Color(0xFFFFB020), fontSize: 13)),
+              style: TextStyle(
+                  color: context.pal.fg(const Color(0xFFFFB020)),
+                  fontSize: 13)),
         ),
       ]),
     );
@@ -379,9 +382,9 @@ class _RoomScreenState extends State<RoomScreen> {
         : '${last.fromId == me.id ? 'You' : last.fromName}: ${last.text}';
 
     return Container(
-      decoration: const BoxDecoration(
-        color: panel,
-        border: Border(top: BorderSide(color: borderColor)),
+      decoration: BoxDecoration(
+        color: context.pal.panel,
+        border: Border(top: BorderSide(color: context.pal.border)),
       ),
       padding: EdgeInsets.fromLTRB(8, 6, 8, 8 + mq.padding.bottom),
       child: AnimatedSize(
@@ -394,7 +397,7 @@ class _RoomScreenState extends State<RoomScreen> {
           children: [
             if (_chatExpanded) ...[
               Row(children: [
-                const Icon(Icons.chat_bubble, size: 17, color: teal),
+                Icon(Icons.chat_bubble, size: 17, color: context.pal.fg(teal)),
                 const SizedBox(width: 7),
                 const Text('Chat',
                     style:
@@ -402,7 +405,7 @@ class _RoomScreenState extends State<RoomScreen> {
                 const Spacer(),
                 IconButton(
                   onPressed: () => _setChatExpanded(false),
-                  icon: const Icon(Icons.expand_more, color: muted),
+                  icon: Icon(Icons.expand_more, color: context.pal.muted),
                   tooltip: 'Collapse chat',
                   visualDensity: VisualDensity.compact,
                   padding: EdgeInsets.zero,
@@ -413,13 +416,15 @@ class _RoomScreenState extends State<RoomScreen> {
               SizedBox(
                 height: expandedListHeight,
                 child: state.chat.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Icon(Icons.forum_outlined, size: 32, color: muted),
-                            SizedBox(height: 8),
-                            Text('👋 gg', style: TextStyle(color: muted)),
+                            Icon(Icons.forum_outlined,
+                                size: 32, color: context.pal.muted),
+                            const SizedBox(height: 8),
+                            Text('👋 gg',
+                                style: TextStyle(color: context.pal.muted)),
                           ],
                         ),
                       )
@@ -467,7 +472,7 @@ class _RoomScreenState extends State<RoomScreen> {
                       _chatExpanded
                           ? Icons.expand_more
                           : Icons.chat_bubble_outline,
-                      color: lime,
+                      color: context.pal.fg(lime),
                     ),
                   ),
                 ),
@@ -481,23 +486,23 @@ class _RoomScreenState extends State<RoomScreen> {
                     onTap: () => _setChatExpanded(true),
                     decoration: InputDecoration(
                       hintText: hint,
-                      hintStyle: const TextStyle(color: muted),
+                      hintStyle: TextStyle(color: context.pal.muted),
                       counterText: '',
                       filled: true,
-                      fillColor: panel2,
+                      fillColor: context.pal.panel2,
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 16, vertical: 11),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(999),
-                        borderSide: const BorderSide(color: borderColor),
+                        borderSide: BorderSide(color: context.pal.border),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(999),
-                        borderSide: const BorderSide(color: borderColor),
+                        borderSide: BorderSide(color: context.pal.border),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(999),
-                        borderSide: const BorderSide(color: lime),
+                        borderSide: BorderSide(color: context.pal.fg(lime)),
                       ),
                     ),
                     onSubmitted: (_) => _sendChat(state),
@@ -505,13 +510,14 @@ class _RoomScreenState extends State<RoomScreen> {
                 ),
                 const SizedBox(width: 8),
                 Material(
-                  color: _canSend ? lime : panel2,
+                  color: _canSend ? lime : context.pal.panel2,
                   shape:
-                      const CircleBorder(side: BorderSide(color: borderColor)),
+                      CircleBorder(side: BorderSide(color: context.pal.border)),
                   child: IconButton(
                     onPressed: _canSend ? () => _sendChat(state) : null,
                     icon: Icon(Icons.send,
-                        size: 19, color: _canSend ? Colors.black : muted),
+                        size: 19,
+                        color: _canSend ? Colors.black : context.pal.muted),
                     tooltip: 'Send',
                   ),
                 ),
@@ -663,7 +669,9 @@ class _WaitingLobbyState extends State<_WaitingLobby>
         child: ClipRRect(
           borderRadius: BorderRadius.circular(38),
           child: Stack(fit: StackFit.expand, children: [
-            CustomPaint(painter: gameTilePainter(room.gameId)),
+            CustomPaint(
+                painter:
+                    gameTilePainter(room.gameId, light: context.pal.light)),
             const DecoratedBox(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
@@ -753,7 +761,7 @@ class _WaitingLobbyState extends State<_WaitingLobby>
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: seat.online ? lime : Colors.grey,
-                    border: Border.all(color: Colors.black, width: 2.5),
+                    border: Border.all(color: context.pal.base, width: 2.5),
                   ),
                 ),
               ),
@@ -767,7 +775,7 @@ class _WaitingLobbyState extends State<_WaitingLobby>
               style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w800,
-                  color: isMe ? accent : null),
+                  color: isMe ? context.pal.fg(accent) : null),
             ),
           ]),
         ),
@@ -793,16 +801,20 @@ class _WaitingLobbyState extends State<_WaitingLobby>
               width: 64,
               height: 64,
               child: CustomPaint(
-                painter: _DashedCirclePainter(accent.withValues(alpha: 0.55)),
+                painter: _DashedCirclePainter(
+                    context.pal.fg(accent).withValues(alpha: 0.55)),
                 child: Icon(Icons.add,
-                    size: 26, color: accent.withValues(alpha: 0.8)),
+                    size: 26,
+                    color: context.pal.fg(accent).withValues(alpha: 0.8)),
               ),
             ),
           ),
           const SizedBox(height: 6),
-          const Text('···',
+          Text('···',
               style: TextStyle(
-                  fontSize: 12.5, fontWeight: FontWeight.w800, color: muted)),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: context.pal.muted)),
         ]),
       ),
     );
@@ -830,7 +842,7 @@ class _WaitingLobbyState extends State<_WaitingLobby>
                     fontSize: 30,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 6,
-                    color: accent)),
+                    color: context.pal.fg(accent))),
             const SizedBox(width: 12),
             AnimatedSwitcher(
               duration: const Duration(milliseconds: 200),
@@ -838,7 +850,7 @@ class _WaitingLobbyState extends State<_WaitingLobby>
                 _copied ? Icons.check_circle : Icons.copy_rounded,
                 key: ValueKey(_copied),
                 size: 24,
-                color: _copied ? lime : accent,
+                color: context.pal.fg(_copied ? lime : accent),
               ),
             ),
           ]),
@@ -894,18 +906,18 @@ class _WaitingLobbyState extends State<_WaitingLobby>
         child: Container(
           padding: const EdgeInsets.fromLTRB(30, 16, 36, 16),
           decoration: BoxDecoration(
-            color: panel2,
+            color: context.pal.panel2,
             borderRadius: BorderRadius.circular(999),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.play_arrow_rounded,
-                size: 30, color: muted.withValues(alpha: 0.6)),
+                size: 30, color: context.pal.muted.withValues(alpha: 0.6)),
             const SizedBox(width: 8),
             Text('Start',
                 style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w900,
-                    color: muted.withValues(alpha: 0.6))),
+                    color: context.pal.muted.withValues(alpha: 0.6))),
           ]),
         ),
       );

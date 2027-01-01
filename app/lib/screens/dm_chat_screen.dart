@@ -97,7 +97,6 @@ class _DmChatScreenState extends State<DmChatScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.black,
         titleSpacing: 0,
         title: InkWell(
           onTap: () => openProfile(context, other.id),
@@ -113,7 +112,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
                     color: online ? lime : Colors.grey,
-                    border: Border.all(color: Colors.black, width: 2),
+                    border: Border.all(color: context.pal.base, width: 2),
                   ),
                 ),
               ),
@@ -124,8 +123,10 @@ class _DmChatScreenState extends State<DmChatScreen> {
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w900)),
               Text(online ? 'online' : '@${other.username}',
-                  style:
-                      TextStyle(fontSize: 11.5, color: online ? lime : muted)),
+                  style: TextStyle(
+                      fontSize: 11.5,
+                      color:
+                          online ? context.pal.fg(lime) : context.pal.muted)),
             ]),
           ]),
         ),
@@ -135,20 +136,23 @@ class _DmChatScreenState extends State<DmChatScreen> {
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            color: const Color(0xFF2A1A00),
-            child: const Text('Reconnecting…',
-                style: TextStyle(color: Color(0xFFFFB020), fontSize: 13)),
+            color: context.pal.warnBg,
+            child: Text('Reconnecting…',
+                style: TextStyle(
+                    color: context.pal.fg(const Color(0xFFFFB020)),
+                    fontSize: 13)),
           ),
         Expanded(
           child: _loading
-              ? const Center(child: CircularProgressIndicator(color: lime))
+              ? Center(
+                  child: CircularProgressIndicator(color: context.pal.fg(lime)))
               : _error != null
                   ? Center(
                       child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Text(_error!,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(color: muted)),
+                            style: TextStyle(color: context.pal.muted)),
                       ),
                     )
                   : messages.isEmpty
@@ -160,8 +164,9 @@ class _DmChatScreenState extends State<DmChatScreen> {
                             const SizedBox(height: 12),
                             const Text('👋', style: TextStyle(fontSize: 30)),
                             const SizedBox(height: 4),
-                            const Text('💬',
-                                style: TextStyle(color: muted, fontSize: 13)),
+                            Text('💬',
+                                style: TextStyle(
+                                    color: context.pal.muted, fontSize: 13)),
                           ]),
                         )
                       : ListView.builder(
@@ -189,9 +194,9 @@ class _DmChatScreenState extends State<DmChatScreen> {
                         ),
         ),
         Container(
-          decoration: const BoxDecoration(
-            color: panel,
-            border: Border(top: BorderSide(color: borderColor)),
+          decoration: BoxDecoration(
+            color: context.pal.panel,
+            border: Border(top: BorderSide(color: context.pal.border)),
           ),
           padding: EdgeInsets.fromLTRB(
               8, 6, 8, 8 + MediaQuery.paddingOf(context).bottom),
@@ -205,23 +210,23 @@ class _DmChatScreenState extends State<DmChatScreen> {
                 textInputAction: TextInputAction.send,
                 decoration: InputDecoration(
                   hintText: 'Message ${other.displayName}…',
-                  hintStyle: const TextStyle(color: muted),
+                  hintStyle: TextStyle(color: context.pal.muted),
                   counterText: '',
                   filled: true,
-                  fillColor: panel2,
+                  fillColor: context.pal.panel2,
                   contentPadding:
                       const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
                   border: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(999),
-                    borderSide: const BorderSide(color: borderColor),
+                    borderSide: BorderSide(color: context.pal.border),
                   ),
                   enabledBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(999),
-                    borderSide: const BorderSide(color: borderColor),
+                    borderSide: BorderSide(color: context.pal.border),
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(999),
-                    borderSide: const BorderSide(color: lime),
+                    borderSide: BorderSide(color: context.pal.fg(lime)),
                   ),
                 ),
                 onSubmitted: (_) => _send(state),
@@ -229,12 +234,13 @@ class _DmChatScreenState extends State<DmChatScreen> {
             ),
             const SizedBox(width: 8),
             Material(
-              color: _canSend ? lime : panel2,
-              shape: const CircleBorder(side: BorderSide(color: borderColor)),
+              color: _canSend ? lime : context.pal.panel2,
+              shape: CircleBorder(side: BorderSide(color: context.pal.border)),
               child: IconButton(
                 onPressed: _canSend ? () => _send(state) : null,
                 icon: Icon(Icons.send,
-                    size: 19, color: _canSend ? Colors.black : muted),
+                    size: 19,
+                    color: _canSend ? Colors.black : context.pal.muted),
                 tooltip: 'Send',
               ),
             ),

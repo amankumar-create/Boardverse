@@ -62,7 +62,9 @@ Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
               constraints: const BoxConstraints(minHeight: 36),
               iconSize: 26,
               icon: Icon(Icons.arrow_drop_down_circle,
-                  color: myTurn ? lime : Colors.white24),
+                  color: myTurn
+                      ? context.pal.fg(lime)
+                      : context.pal.muted.withValues(alpha: 0.45)),
             ),
           ),
         ),
@@ -100,7 +102,7 @@ Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
       ),
       const SizedBox(height: 6),
       Text(myTurn ? 'Your move — pick a column ▼' : 'Waiting for opponent…',
-          style: const TextStyle(color: muted, fontSize: 13)),
+          style: TextStyle(color: context.pal.muted, fontSize: 13)),
     ],
   );
 }
@@ -128,9 +130,10 @@ Widget ticTacToeRenderer(BuildContext context, Room room, String myUserId,
       return OutlinedButton(
         onPressed: (myTurn && mark == 0) ? () => sendMove({'cell': i}) : null,
         style: OutlinedButton.styleFrom(
-          backgroundColor: panel,
+          backgroundColor: context.pal.panel,
           side: BorderSide(
-              color: isWin ? lime : borderColor, width: isWin ? 2 : 1),
+              color: isWin ? context.pal.fg(lime) : context.pal.border,
+              width: isWin ? 2 : 1),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
@@ -141,7 +144,7 @@ Widget ticTacToeRenderer(BuildContext context, Room room, String myUserId,
             style: TextStyle(
               fontSize: 96,
               fontWeight: FontWeight.w900,
-              color: mark == 1 ? seatColors[0] : seatColors[2],
+              color: mark == 1 ? seatColors[0] : context.pal.fg(seatColors[2]),
             ),
           ),
         ),
@@ -202,14 +205,15 @@ Widget snakesRenderer(BuildContext context, Room room, String myUserId,
             return Container(
               padding: const EdgeInsets.all(2),
               decoration: BoxDecoration(
-                color: i.isEven ? panel : panel2,
-                border: Border.all(color: borderColor),
+                color: i.isEven ? context.pal.panel : context.pal.panel2,
+                border: Border.all(color: context.pal.border),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Stack(
                 children: [
                   Text('$sq',
-                      style: TextStyle(fontSize: cell * 0.3, color: muted)),
+                      style: TextStyle(
+                          fontSize: cell * 0.3, color: context.pal.muted)),
                   if (marker.isNotEmpty)
                     Positioned(
                         right: 0,

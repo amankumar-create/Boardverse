@@ -30,7 +30,8 @@ final List<(int, int)> ludoTrackCells = [
   (7, 14), (6, 14), //                    37-38 bottom row <-
   for (var r = 13; r >= 9; r--) (6, r), // 39-43 bottom arm left col ^
   for (var c = 5; c >= 0; c--) (c, 8), //  44-49 left arm bottom row <-
-  (0, 7), (0, 6), //                      50-51 left column ^ (50 = red home entry)
+  (0, 7),
+  (0, 6), //                      50-51 left column ^ (50 = red home entry)
 ];
 
 const ludoSafeAbsolute = {0, 8, 13, 21, 26, 34, 39, 47};
@@ -112,8 +113,7 @@ class _LudoBoard extends StatefulWidget {
   State<_LudoBoard> createState() => _LudoBoardState();
 }
 
-class _LudoBoardState extends State<_LudoBoard>
-    with TickerProviderStateMixin {
+class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
   late final AnimationController _pulse = AnimationController(
       vsync: this, duration: const Duration(milliseconds: 650))
     ..repeat(reverse: true);
@@ -186,8 +186,7 @@ class _LudoBoardState extends State<_LudoBoard>
       }
     }
     _paths = paths;
-    _slide.duration =
-        Duration(milliseconds: (maxSteps * 95).clamp(200, 650));
+    _slide.duration = Duration(milliseconds: (maxSteps * 95).clamp(200, 650));
     _slide.forward(from: 0).whenComplete(() {
       if (mounted) setState(() => _paths = const {});
     });
@@ -237,7 +236,8 @@ class _LudoBoardState extends State<_LudoBoard>
             startOffset: offsets[s], tokenIndex: t, pos: tokens[s][t]);
         centers[key] = c;
         groups
-            .putIfAbsent('${c.dx.toStringAsFixed(1)},${c.dy.toStringAsFixed(1)}',
+            .putIfAbsent(
+                '${c.dx.toStringAsFixed(1)},${c.dy.toStringAsFixed(1)}',
                 () => [])
             .add(key);
       }
@@ -277,8 +277,7 @@ class _LudoBoardState extends State<_LudoBoard>
               final c = centers['$s-$t']!;
               final group = groups[
                   '${c.dx.toStringAsFixed(1)},${c.dy.toStringAsFixed(1)}']!;
-              final stackIndex =
-                  group.length > 1 ? group.indexOf('$s-$t') : -1;
+              final stackIndex = group.length > 1 ? group.indexOf('$s-$t') : -1;
               entries.add((
                 seat: s,
                 token: t,
@@ -287,15 +286,13 @@ class _LudoBoardState extends State<_LudoBoard>
                     ? c + stackOffsets[stackIndex % stackOffsets.length]
                     : c,
                 stackIndex: stackIndex,
-                canMove: myTurn &&
-                    s == mySeat &&
-                    awaiting &&
-                    movable.contains(t),
+                canMove:
+                    myTurn && s == mySeat && awaiting && movable.contains(t),
               ));
             }
           }
-          entries.sort((a, b) =>
-              (a.canMove ? 1 : 0).compareTo(b.canMove ? 1 : 0));
+          entries
+              .sort((a, b) => (a.canMove ? 1 : 0).compareTo(b.canMove ? 1 : 0));
 
           // Board-level tap handling: tokens are IgnorePointer, so an
           // opponent token stacked over mine can never swallow the tap.
@@ -330,7 +327,8 @@ class _LudoBoardState extends State<_LudoBoard>
                     size: Size(size, size),
                     painter: _LudoBoardPainter(
                         cornerColors: cornerColors,
-                        activeOffsets: activeOffsets),
+                        activeOffsets: activeOffsets,
+                        light: context.pal.light),
                   ),
                   AnimatedBuilder(
                     animation: Listenable.merge([_pulse, _slide]),
@@ -370,7 +368,7 @@ class _LudoBoardState extends State<_LudoBoard>
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: seatColors[currentSeat % seatColors.length],
-                      border: Border.all(color: Colors.white, width: 1.5),
+                      border: Border.all(color: context.pal.base, width: 1.5),
                     ),
                   ),
                   const SizedBox(width: 7),
@@ -380,7 +378,8 @@ class _LudoBoardState extends State<_LudoBoard>
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                          color: myTurn ? lime : muted,
+                          color:
+                              myTurn ? context.pal.fg(lime) : context.pal.muted,
                           fontWeight: FontWeight.w700,
                           fontSize: 14)),
                 ),
@@ -414,7 +413,8 @@ class _LudoBoardState extends State<_LudoBoard>
     // A movable token in a stack stays larger than its neighbours so it
     // reads (and glows) on top of opponent tokens sharing the cell.
     final diameter = cell * (stacked ? (canMove ? 0.76 : 0.62) : 0.86);
-    final pulse = canMove ? 1 + 0.16 * Curves.easeInOut.transform(_pulse.value) : 1.0;
+    final pulse =
+        canMove ? 1 + 0.16 * Curves.easeInOut.transform(_pulse.value) : 1.0;
     final color = seatColors[seat % seatColors.length];
     return Positioned(
       left: c.dx * cell - cell * 0.75,
@@ -442,7 +442,7 @@ class _LudoBoardState extends State<_LudoBoard>
                   ],
                 ),
                 border: Border.all(
-                    color: canMove ? lime : Colors.white,
+                    color: canMove ? context.pal.fg(lime) : Colors.white,
                     width: canMove ? 2.6 : 1.8),
                 boxShadow: [
                   const BoxShadow(
@@ -496,7 +496,7 @@ class _DiceFace extends StatelessWidget {
       decoration: BoxDecoration(
         color: const Color(0xFFF4F7EC),
         borderRadius: BorderRadius.circular(size * 0.22),
-        border: Border.all(color: borderColor),
+        border: Border.all(color: context.pal.border),
         boxShadow: const [
           BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 2))
         ],
@@ -531,8 +531,11 @@ class _DiceFace extends StatelessWidget {
 class _LudoBoardPainter extends CustomPainter {
   final Map<int, Color> cornerColors;
   final Set<int> activeOffsets;
+  final bool light;
   const _LudoBoardPainter(
-      {required this.cornerColors, required this.activeOffsets});
+      {required this.cornerColors,
+      required this.activeOffsets,
+      this.light = false});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -545,18 +548,23 @@ class _LudoBoardPainter extends CustomPainter {
       ..strokeWidth = math.max(0.7, cell * 0.045);
     const cellWhite = Color(0xFFF2F5E9);
 
-    Color dim(Color c, bool active) =>
-        active ? c : Color.lerp(c, const Color(0xFF141810), 0.72)!;
+    // Inactive corners fade toward the backdrop: near-black on dark,
+    // warm grey on light (never a dark slab on the cream base).
+    Color dim(Color c, bool active) => active
+        ? c
+        : Color.lerp(c,
+            light ? const Color(0xFFE8E2D4) : const Color(0xFF141810), 0.72)!;
 
     // Board backdrop.
     final boardRect = Rect.fromLTWH(0, 0, size.width, size.height);
     canvas.drawRRect(
         RRect.fromRectAndRadius(boardRect, Radius.circular(cell * 0.45)),
-        Paint()..color = const Color(0xFF0D1008));
+        Paint()
+          ..color = light ? const Color(0xFFFFFDF6) : const Color(0xFF0D1008));
     canvas.drawRRect(
         RRect.fromRectAndRadius(boardRect, Radius.circular(cell * 0.45)),
         Paint()
-          ..color = borderColor
+          ..color = light ? const Color(0xFFE7DCC9) : const Color(0xFF2A2E42)
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.4);
 
@@ -566,19 +574,20 @@ class _LudoBoardPainter extends CustomPainter {
       final active = activeOffsets.contains(offset);
       final color = dim(cornerColors[offset]!, active);
       canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              rect(ox, oy, 6, 6).deflate(cell * 0.06),
+          RRect.fromRectAndRadius(rect(ox, oy, 6, 6).deflate(cell * 0.06),
               Radius.circular(cell * 0.4)),
           Paint()..color = color);
       // Inner box.
-      final inner = Rect.fromLTWH((ox + 1) * cell, (oy + 1) * cell,
-          4 * cell, 4 * cell);
+      final inner =
+          Rect.fromLTWH((ox + 1) * cell, (oy + 1) * cell, 4 * cell, 4 * cell);
       canvas.drawRRect(
           RRect.fromRectAndRadius(inner, Radius.circular(cell * 0.35)),
-          Paint()..color = active ? cellWhite : const Color(0xFF23281B));
+          Paint()
+            ..color = active
+                ? cellWhite
+                : (light ? const Color(0xFFF1EBDD) : const Color(0xFF23281B)));
       canvas.drawRRect(
-          RRect.fromRectAndRadius(inner, Radius.circular(cell * 0.35)),
-          line);
+          RRect.fromRectAndRadius(inner, Radius.circular(cell * 0.35)), line);
       // Token slots.
       for (final slot in const [
         Offset(2, 2),
@@ -593,7 +602,9 @@ class _LudoBoardPainter extends CustomPainter {
             Paint()
               ..color = active
                   ? color.withValues(alpha: 0.28)
-                  : const Color(0xFF171C10));
+                  : (light
+                      ? const Color(0xFFEDE6D6)
+                      : const Color(0xFF171C10)));
         canvas.drawCircle(
             centre,
             cell * 0.52,
@@ -663,11 +674,8 @@ class _LudoBoardPainter extends CustomPainter {
         i == 0 ? path.moveTo(pt.dx, pt.dy) : path.lineTo(pt.dx, pt.dy);
       }
       path.close();
-      canvas.drawPath(
-          path,
-          Paint()
-            ..color =
-                isStart ? Colors.white : const Color(0xFF8A927A));
+      canvas.drawPath(path,
+          Paint()..color = isStart ? Colors.white : const Color(0xFF8A927A));
     }
 
     // Centre home triangles.
@@ -695,6 +703,7 @@ class _LudoBoardPainter extends CustomPainter {
   @override
   bool shouldRepaint(_LudoBoardPainter old) =>
       old.cornerColors != cornerColors ||
+      old.light != light ||
       old.activeOffsets.length != activeOffsets.length ||
       !old.activeOffsets.containsAll(activeOffsets);
 }

@@ -45,7 +45,7 @@ class _FriendsScreenState extends State<FriendsScreen> {
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: online ? lime : Colors.grey,
-                  border: Border.all(color: Colors.black, width: 2),
+                  border: Border.all(color: context.pal.base, width: 2),
                 ),
               ),
             ),
@@ -192,8 +192,8 @@ class _FriendsScreenState extends State<FriendsScreen> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: online ? lime : Colors.grey,
-                                border:
-                                    Border.all(color: Colors.black, width: 2.5),
+                                border: Border.all(
+                                    color: context.pal.base, width: 2.5),
                               ),
                             ),
                           ),
@@ -296,7 +296,8 @@ class _RanksScreenState extends State<RanksScreen> {
                             style: TextStyle(
                                 fontWeight: FontWeight.w900,
                                 fontSize: 16,
-                                color: candy[i % candy.length])),
+                                color:
+                                    context.pal.fg(candy[i % candy.length]))),
                       ),
                       UserAvatar(user: board[i], radius: 21),
                       const SizedBox(width: 12),
@@ -368,7 +369,9 @@ class _RanksScreenState extends State<RanksScreen> {
             padding: const EdgeInsets.only(top: 8),
             child: Text('$place',
                 style: TextStyle(
-                    fontSize: 24, fontWeight: FontWeight.w900, color: color)),
+                    fontSize: 24,
+                    fontWeight: FontWeight.w900,
+                    color: context.pal.fg(color))),
           ),
         ]),
       ),
@@ -437,8 +440,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
           Text('@${me.username}',
               textAlign: TextAlign.center,
-              style:
-                  const TextStyle(color: muted, fontWeight: FontWeight.w700)),
+              style: TextStyle(
+                  color: context.pal.muted, fontWeight: FontWeight.w700)),
           const SizedBox(height: 18),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             StatPill(
@@ -460,13 +463,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 semanticsLabel: 'games'),
           ]),
           const SizedBox(height: 26),
+          _ThemeToggle(
+            light: state.lightTheme,
+            onChanged: state.setLightTheme,
+          ),
+          const SizedBox(height: 26),
           TextField(
             controller: name,
             maxLength: 60,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
                 hintText: 'Name',
                 counterText: '',
-                prefixIcon: Icon(Icons.badge, color: violet)),
+                prefixIcon: Icon(Icons.badge, color: context.pal.fg(violet))),
             onChanged: (_) => setState(() {}),
           ),
           const SizedBox(height: 12),
@@ -474,10 +482,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
             controller: bio,
             maxLength: 160,
             maxLines: 2,
-            decoration: const InputDecoration(
+            decoration: InputDecoration(
                 hintText: 'Bio… ✨',
                 counterText: '',
-                prefixIcon: Icon(Icons.format_quote, color: pink)),
+                prefixIcon:
+                    Icon(Icons.format_quote, color: context.pal.fg(pink))),
           ),
           const SizedBox(height: 20),
           Wrap(
@@ -498,7 +507,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             color: hexColor(hex),
                             border: Border.all(
                                 color: color == hex
-                                    ? Colors.white
+                                    ? context.pal.ink
                                     : Colors.transparent,
                                 width: 3.5),
                           ),
@@ -527,8 +536,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
             const SizedBox(height: 10),
             Text(saved!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
-                    color: lime, fontSize: 20, fontWeight: FontWeight.w900)),
+                style: TextStyle(
+                    color: context.pal.fg(lime),
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900)),
           ],
           const SizedBox(height: 34),
           OutlinedButton.icon(
@@ -536,7 +547,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
             icon: const Icon(Icons.logout_rounded, size: 19),
             label: const Text('Logout'),
             style: OutlinedButton.styleFrom(
-              foregroundColor: coral,
+              foregroundColor: context.pal.fg(coral),
               side: BorderSide(color: coral.withValues(alpha: 0.55)),
               padding: const EdgeInsets.symmetric(vertical: 15),
               shape: RoundedRectangleBorder(
@@ -568,5 +579,67 @@ class _ProfileScreenState extends State<ProfileScreen> {
       ),
     );
     if (ok == true) state.logout();
+  }
+}
+
+/// Sun/moon theme switch: icon-only segmented pill. Light = whitish base,
+/// dark = black base; choice persists locally (see AppState).
+class _ThemeToggle extends StatelessWidget {
+  final bool light;
+  final ValueChanged<bool> onChanged;
+  const _ThemeToggle({required this.light, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    Widget option({
+      required bool value,
+      required IconData icon,
+      required Color color,
+      required String label,
+    }) {
+      final selected = light == value;
+      return Expanded(
+        child: Semantics(
+          button: true,
+          selected: selected,
+          label: label,
+          child: PressableScale(
+            onTap: () => onChanged(value),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              height: 52,
+              decoration: BoxDecoration(
+                color: selected ? color : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Icon(icon,
+                  size: 26, color: selected ? Colors.black : context.pal.muted),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      key: const ValueKey('theme-toggle'),
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: context.pal.panel2,
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(children: [
+        option(
+            value: true,
+            icon: Icons.light_mode_rounded,
+            color: gold,
+            label: 'Light theme'),
+        option(
+            value: false,
+            icon: Icons.dark_mode_rounded,
+            color: violet,
+            label: 'Dark theme'),
+      ]),
+    );
   }
 }

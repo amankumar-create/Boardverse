@@ -58,7 +58,7 @@ class _AuthScreenState extends State<AuthScreen> {
                         style: TextStyle(
                             fontSize: 34,
                             fontWeight: FontWeight.w900,
-                            color: candy[i % candy.length])),
+                            color: context.pal.fg(candy[i % candy.length]))),
                 ]),
                 const SizedBox(height: 8),
                 const Text('♟️ 🎯 🃏 🎤',
@@ -105,7 +105,7 @@ class _AuthScreenState extends State<AuthScreen> {
                       if (error != null) ...[
                         const SizedBox(height: 10),
                         Text(error!,
-                            style: const TextStyle(color: Color(0xFFFF5D5D))),
+                            style: TextStyle(color: context.pal.fg(danger))),
                       ],
                       const SizedBox(height: 16),
                       FilledButton(
@@ -120,9 +120,10 @@ class _AuthScreenState extends State<AuthScreen> {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      const Text('aman / demo1234',
+                      Text('aman / demo1234',
                           textAlign: TextAlign.center,
-                          style: TextStyle(color: muted, fontSize: 13)),
+                          style: TextStyle(
+                              color: context.pal.muted, fontSize: 13)),
                     ],
                   ),
                 ),

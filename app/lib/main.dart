@@ -10,10 +10,12 @@ import 'screens/room_screen.dart';
 import 'screens/social_screens.dart';
 import 'theme.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  final lightTheme = await AppState.loadLightTheme();
   runApp(
     ChangeNotifierProvider(
-      create: (_) => AppState(),
+      create: (_) => AppState(lightTheme: lightTheme),
       child: const BoardVerseApp(),
     ),
   );
@@ -24,10 +26,11 @@ class BoardVerseApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final light = context.watch<AppState>().lightTheme;
     return MaterialApp(
       title: 'BoardVerse',
       debugShowCheckedModeBanner: false,
-      theme: boardverseTheme(),
+      theme: boardverseTheme(light: light),
       home: const _Root(),
     );
   }
@@ -78,7 +81,6 @@ class _ShellState extends State<_Shell> {
       appBar: inRoom
           ? null
           : AppBar(
-              backgroundColor: Colors.black,
               title: Row(mainAxisSize: MainAxisSize.min, children: [
                 const Text('🎲 ', style: TextStyle(fontSize: 19)),
                 for (final (i, ch) in 'BOARDVERSE'.split('').indexed)
@@ -86,7 +88,7 @@ class _ShellState extends State<_Shell> {
                       style: TextStyle(
                           fontWeight: FontWeight.w900,
                           fontSize: 17,
-                          color: candy[i % candy.length])),
+                          color: context.pal.fg(candy[i % candy.length]))),
               ]),
               actions: [
                 Container(
@@ -94,7 +96,7 @@ class _ShellState extends State<_Shell> {
                   height: 10,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: state.wsConnected ? lime : const Color(0xFFFF5D5D),
+                    color: state.wsConnected ? lime : danger,
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -134,7 +136,10 @@ class PlayfulNav extends StatelessWidget {
   final int unread;
   final ValueChanged<int> onTap;
   const PlayfulNav(
-      {super.key, required this.tab, required this.unread, required this.onTap});
+      {super.key,
+      required this.tab,
+      required this.unread,
+      required this.onTap});
 
   static const _tabs = [
     (Icons.sports_esports, 'Play', lime),
@@ -147,7 +152,7 @@ class PlayfulNav extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      color: const Color(0xFF0A0B10),
+      color: context.pal.nav,
       child: SafeArea(
         top: false,
         child: Padding(
@@ -155,7 +160,9 @@ class PlayfulNav extends StatelessWidget {
           child: Row(
             children: [
               for (var i = 0; i < _tabs.length; i++)
-                Expanded(child: _item(i, _tabs[i].$1, _tabs[i].$2, _tabs[i].$3)),
+                Expanded(
+                    child: _item(
+                        context, i, _tabs[i].$1, _tabs[i].$2, _tabs[i].$3)),
             ],
           ),
         ),
@@ -163,16 +170,16 @@ class PlayfulNav extends StatelessWidget {
     );
   }
 
-  Widget _item(int i, IconData icon, String label, Color color) {
+  Widget _item(
+      BuildContext context, int i, IconData icon, String label, Color color) {
     final selected = tab == i;
     Widget iconWidget = Icon(icon,
-        size: 24, color: selected ? color : muted);
+        size: 24, color: selected ? context.pal.fg(color) : context.pal.muted);
     if (i == 2 && unread > 0) {
       iconWidget = Badge(
         backgroundColor: pink,
         textColor: Colors.white,
-        label: ExcludeSemantics(
-            child: Text(unread > 9 ? '9+' : '$unread')),
+        label: ExcludeSemantics(child: Text(unread > 9 ? '9+' : '$unread')),
         child: iconWidget,
       );
     }
@@ -193,7 +200,7 @@ class PlayfulNav extends StatelessWidget {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: selected
-                    ? color.withValues(alpha: 0.20)
+                    ? color.withValues(alpha: context.pal.light ? 0.30 : 0.20)
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(999),
               ),

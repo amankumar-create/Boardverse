@@ -1,10 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
-/// BoardVerse playful candy-on-black theme.
-///
-/// Black stays the identity/base, lime stays the primary CTA colour, but
-/// every section and game now owns a candy accent so the app reads by
-/// colour + icon instead of by reading boxes of text.
+/// BoardVerse playful candy theme, in two bases: black (default) and a
+/// warm whitish light base. Candy accents are shared; on the light base
+/// they are deepened when used as text/icons ([Palette.fg]) so lime/gold/
+/// sky stay readable on cream, while fills keep the bright candy colour
+/// with dark text on top.
 const lime = Color(0xFFB4FF39); // primary CTA / play
 const coral = Color(0xFFFF7A59); // ludo / warm accents
 const sky = Color(0xFF4DC9FF); // friends
@@ -13,10 +15,7 @@ const violet = Color(0xFFB388FF); // profile
 const teal = Color(0xFF2EE6C8); // chat
 const pink = Color(0xFFFF6B9D); // punchline / likes
 const orange = Color(0xFFFF9F43); // alerts / join
-const panel = Color(0xFF12141C);
-const panel2 = Color(0xFF1B1E2A);
-const borderColor = Color(0xFF2A2E42);
-const muted = Color(0xFF9BA3B8);
+const danger = Color(0xFFFF5D5D);
 
 /// Candy accents in rotation — for confetti, chips, avatar rings.
 const candy = [lime, coral, sky, gold, violet, teal, pink, orange];
@@ -33,14 +32,103 @@ Color gameAccent(String gameId) => switch (gameId) {
       _ => lime,
     };
 
-ThemeData boardverseTheme() {
-  const scheme = ColorScheme.dark(
-    primary: lime,
-    onPrimary: Colors.black,
-    secondary: pink,
-    surface: panel,
-    onSurface: Color(0xFFF6F7FB),
-    error: Color(0xFFFF5D5D),
+/// Theme-aware surface/text tokens. Widgets read `context.pal` instead of
+/// hardcoding dark colours, so flipping the toggle restyles everything.
+class Palette extends ThemeExtension<Palette> {
+  final bool light;
+  final Color base; // scaffold background
+  final Color panel; // cards / sheets / bars
+  final Color panel2; // inputs / chips / secondary blobs
+  final Color border;
+  final Color ink; // primary text
+  final Color muted; // secondary text
+  final Color nav; // bottom nav + pinned bars
+  final Color warnBg; // reconnect banner background
+
+  const Palette._({
+    required this.light,
+    required this.base,
+    required this.panel,
+    required this.panel2,
+    required this.border,
+    required this.ink,
+    required this.muted,
+    required this.nav,
+    required this.warnBg,
+  });
+
+  static const dark = Palette._(
+    light: false,
+    base: Colors.black,
+    panel: Color(0xFF12141C),
+    panel2: Color(0xFF1B1E2A),
+    border: Color(0xFF2A2E42),
+    ink: Color(0xFFF6F7FB),
+    muted: Color(0xFF9BA3B8),
+    nav: Color(0xFF0A0B10),
+    warnBg: Color(0xFF2A1A00),
+  );
+
+  static const lightPalette = Palette._(
+    light: true,
+    base: Color(0xFFFFF8F0),
+    panel: Colors.white,
+    panel2: Color(0xFFF6EEE1),
+    border: Color(0xFFE7DCC9),
+    ink: Color(0xFF23201A),
+    muted: Color(0xFF7A7264),
+    nav: Colors.white,
+    warnBg: Color(0xFFFFE9C2),
+  );
+
+  /// Accent colour safe as text/icon on [base]/[panel]: unchanged on dark,
+  /// deepened (same hue, capped lightness) on light — lime becomes a
+  /// readable green, gold an amber, sky a blue, and so on.
+  Color fg(Color candyColor) {
+    if (!light) return candyColor;
+    var hsl = HSLColor.fromColor(candyColor).withSaturation(
+        math.max(HSLColor.fromColor(candyColor).saturation, 0.62));
+    // Cap lightness, then keep darkening until the colour is actually
+    // readable on the cream base (lime/gold hues stay luminous at the
+    // same HSL lightness that works for violet/sky).
+    var lightness = math.min(hsl.lightness, 0.34);
+    var color = hsl.withLightness(lightness).toColor();
+    while (_contrast(color, base) < 4.2 && lightness > 0.10) {
+      lightness -= 0.02;
+      color = hsl.withLightness(lightness).toColor();
+    }
+    return color;
+  }
+
+  static double _contrast(Color a, Color b) {
+    final la = a.computeLuminance(), lb = b.computeLuminance();
+    return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+  }
+
+  @override
+  Palette copyWith() => this;
+
+  @override
+  Palette lerp(ThemeExtension<Palette>? other, double t) =>
+      t < 0.5 ? this : (other as Palette? ?? this);
+}
+
+extension PaletteContext on BuildContext {
+  Palette get pal => Theme.of(this).extension<Palette>() ?? Palette.dark;
+}
+
+ThemeData boardverseTheme({bool light = false}) {
+  final pal = light ? Palette.lightPalette : Palette.dark;
+  final scheme = ColorScheme(
+    brightness: light ? Brightness.light : Brightness.dark,
+    primary: pal.fg(lime),
+    onPrimary: light ? Colors.white : Colors.black,
+    secondary: pal.fg(pink),
+    onSecondary: light ? Colors.white : Colors.black,
+    error: light ? const Color(0xFFD92D20) : danger,
+    onError: Colors.white,
+    surface: pal.panel,
+    onSurface: pal.ink,
   );
   final inputBorder = OutlineInputBorder(
     borderRadius: BorderRadius.circular(20),
@@ -49,31 +137,49 @@ ThemeData boardverseTheme() {
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
-    scaffoldBackgroundColor: Colors.black,
-    // Cards are now soft tinted blobs, not bordered boxes.
+    scaffoldBackgroundColor: pal.base,
+    extensions: [pal],
+    appBarTheme: AppBarTheme(
+      backgroundColor: pal.base,
+      foregroundColor: pal.ink,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      surfaceTintColor: Colors.transparent,
+    ),
+    // Cards are soft tinted blobs, not bordered boxes.
     cardTheme: CardThemeData(
-      color: panel,
+      color: pal.panel,
       elevation: 0,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
       margin: const EdgeInsets.only(bottom: 12),
     ),
+    dialogTheme: DialogThemeData(backgroundColor: pal.panel),
+    bottomSheetTheme: BottomSheetThemeData(backgroundColor: pal.panel),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: pal.panel2,
+      contentTextStyle: TextStyle(color: pal.ink),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+    ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: panel2,
+      fillColor: pal.panel2,
       border: inputBorder,
       enabledBorder: inputBorder,
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(20),
-        borderSide: const BorderSide(color: lime, width: 1.6),
+        borderSide: BorderSide(color: pal.fg(lime), width: 1.6),
       ),
-      labelStyle: const TextStyle(color: muted),
-      hintStyle: const TextStyle(color: muted),
+      labelStyle: TextStyle(color: pal.muted),
+      hintStyle: TextStyle(color: pal.muted),
       contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: lime,
         foregroundColor: Colors.black,
+        disabledBackgroundColor: pal.panel2,
+        disabledForegroundColor: pal.muted,
         textStyle: const TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 13),
@@ -81,37 +187,34 @@ ThemeData boardverseTheme() {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: const Color(0xFFF6F7FB),
+        foregroundColor: pal.ink,
         side: BorderSide.none,
-        backgroundColor: panel2,
+        backgroundColor: pal.panel2,
         textStyle: const TextStyle(fontWeight: FontWeight.w800),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
         padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
       ),
     ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(foregroundColor: pal.fg(violet)),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: SegmentedButton.styleFrom(
+        backgroundColor: pal.panel2,
+        foregroundColor: pal.ink,
+        selectedBackgroundColor: lime,
+        selectedForegroundColor: Colors.black,
+        side: BorderSide.none,
+        textStyle: const TextStyle(fontWeight: FontWeight.w800),
+      ),
+    ),
     chipTheme: ChipThemeData(
-      backgroundColor: panel2,
+      backgroundColor: pal.panel2,
       side: BorderSide.none,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(999)),
     ),
-    navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xFF0A0B10),
-      indicatorColor: Colors.transparent,
-      height: 68,
-      labelTextStyle: WidgetStateProperty.resolveWith(
-        (states) => TextStyle(
-          color: states.contains(WidgetState.selected) ? Colors.white : muted,
-          fontWeight: FontWeight.w800,
-          fontSize: 11,
-        ),
-      ),
-      iconTheme: WidgetStateProperty.resolveWith(
-        (states) => IconThemeData(
-          size: states.contains(WidgetState.selected) ? 27 : 24,
-          color: states.contains(WidgetState.selected) ? lime : muted,
-        ),
-      ),
-    ),
+    dividerTheme: DividerThemeData(color: pal.border),
+    progressIndicatorTheme: ProgressIndicatorThemeData(color: pal.fg(lime)),
   );
 }
 
@@ -169,7 +272,8 @@ class PlayfulBackground extends StatelessWidget {
     return Stack(children: [
       Positioned.fill(
         child: IgnorePointer(
-          child: CustomPaint(painter: _ConfettiPainter(accent)),
+          child:
+              CustomPaint(painter: _ConfettiPainter(accent, context.pal.light)),
         ),
       ),
       child,
@@ -179,7 +283,8 @@ class PlayfulBackground extends StatelessWidget {
 
 class _ConfettiPainter extends CustomPainter {
   final Color accent;
-  const _ConfettiPainter(this.accent);
+  final bool light;
+  const _ConfettiPainter(this.accent, this.light);
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -193,7 +298,7 @@ class _ConfettiPainter extends CustomPainter {
         170,
         Paint()
           ..shader = RadialGradient(colors: [
-            color.withValues(alpha: 0.20),
+            color.withValues(alpha: light ? 0.30 : 0.20),
             color.withValues(alpha: 0),
           ]).createShader(Rect.fromCircle(center: center, radius: 170)),
       );
@@ -208,7 +313,8 @@ class _ConfettiPainter extends CustomPainter {
     for (var i = 0; i < 46; i++) {
       final x = next() * size.width;
       final y = next() * size.height;
-      final color = candy[i % candy.length].withValues(alpha: 0.16);
+      final color =
+          candy[i % candy.length].withValues(alpha: light ? 0.32 : 0.16);
       if (i % 3 == 0) {
         canvas.drawCircle(Offset(x, y), 2.6, Paint()..color = color);
       } else if (i % 3 == 1) {
@@ -228,7 +334,8 @@ class _ConfettiPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_ConfettiPainter old) => old.accent != accent;
+  bool shouldRepaint(_ConfettiPainter old) =>
+      old.accent != accent || old.light != light;
 }
 
 /// Icon in a coloured blob + 1-2 word label. Replaces text headings.
@@ -252,10 +359,10 @@ class SectionHeader extends StatelessWidget {
         width: 38,
         height: 38,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.18),
+          color: color.withValues(alpha: context.pal.light ? 0.26 : 0.18),
           borderRadius: BorderRadius.circular(13),
         ),
-        child: Icon(icon, color: color, size: 21),
+        child: Icon(icon, color: context.pal.fg(color), size: 21),
       ),
       const SizedBox(width: 10),
       Text(label,
@@ -292,7 +399,7 @@ class IconAction extends StatelessWidget {
             width: 58,
             height: 58,
             decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.16),
+              color: color.withValues(alpha: context.pal.light ? 0.24 : 0.16),
               shape: BoxShape.circle,
             ),
             alignment: Alignment.center,
@@ -300,8 +407,10 @@ class IconAction extends StatelessWidget {
           ),
           const SizedBox(height: 5),
           Text(caption,
-              style: const TextStyle(
-                  fontSize: 11.5, fontWeight: FontWeight.w800, color: muted)),
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w800,
+                  color: context.pal.muted)),
         ]),
       ),
     );
@@ -359,15 +468,17 @@ class StatPill extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
         decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.14),
+          color: color.withValues(alpha: context.pal.light ? 0.22 : 0.14),
           borderRadius: BorderRadius.circular(999),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(icon, size: 17, color: color),
+          Icon(icon, size: 17, color: context.pal.fg(color)),
           const SizedBox(width: 6),
           Text(value,
               style: TextStyle(
-                  fontSize: 16, fontWeight: FontWeight.w900, color: color)),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w900,
+                  color: context.pal.fg(color))),
         ]),
       ),
     );

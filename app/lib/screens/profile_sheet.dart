@@ -12,7 +12,7 @@ void openProfile(BuildContext context, String userId, {User? seed}) {
   showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: panel,
+    backgroundColor: context.pal.panel,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
@@ -117,8 +117,9 @@ class _ProfileSheetState extends State<ProfileSheet> {
                 height: 180,
                 child: Center(
                   child: _error != null
-                      ? Text(_error!, style: const TextStyle(color: muted))
-                      : const CircularProgressIndicator(color: lime),
+                      ? Text(_error!,
+                          style: TextStyle(color: context.pal.muted))
+                      : CircularProgressIndicator(color: context.pal.fg(lime)),
                 ),
               )
             : Column(
@@ -130,7 +131,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       width: 42,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: borderColor,
+                        color: context.pal.border,
                         borderRadius: BorderRadius.circular(999),
                       ),
                     ),
@@ -148,7 +149,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
                             color: online ? lime : Colors.grey,
-                            border: Border.all(color: panel, width: 2.5),
+                            border: Border.all(
+                                color: context.pal.panel, width: 2.5),
                           ),
                         ),
                       ),
@@ -162,8 +164,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                               style: const TextStyle(
                                   fontSize: 21, fontWeight: FontWeight.w900)),
                           Text('@${user.username}',
-                              style: const TextStyle(
-                                  color: muted,
+                              style: TextStyle(
+                                  color: context.pal.muted,
                                   fontSize: 13,
                                   fontWeight: FontWeight.w700)),
                         ],
@@ -219,8 +221,9 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       Text(user.bio,
                           style: const TextStyle(fontSize: 15, height: 1.35))
                     else if (isSelf)
-                      const Text('✨ Add a bio…',
-                          style: TextStyle(color: muted, fontSize: 14)),
+                      Text('✨ Add a bio…',
+                          style: TextStyle(
+                              color: context.pal.muted, fontSize: 14)),
                     const SizedBox(height: 16),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,

@@ -42,19 +42,19 @@ class ChatBubble extends StatelessWidget {
       constraints: BoxConstraints(maxWidth: maxBubble),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: mine ? teal : panel2,
+        color: mine ? teal : context.pal.panel2,
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(16),
           topRight: const Radius.circular(16),
           bottomLeft: Radius.circular(mine || grouped ? 16 : 4),
           bottomRight: Radius.circular(mine && !grouped ? 4 : 16),
         ),
-        border: mine ? null : Border.all(color: borderColor),
+        border: mine ? null : Border.all(color: context.pal.border),
       ),
       child: Text(
         text,
         style: TextStyle(
-          color: mine ? Colors.black : const Color(0xFFF4F7EC),
+          color: mine ? Colors.black : context.pal.ink,
           fontSize: 14.5,
           height: 1.3,
         ),
@@ -64,10 +64,10 @@ class ChatBubble extends StatelessWidget {
       padding: const EdgeInsets.only(top: 3),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Text(chatTime(at),
-            style: const TextStyle(color: muted, fontSize: 10.5)),
+            style: TextStyle(color: context.pal.muted, fontSize: 10.5)),
         if (pending) ...[
           const SizedBox(width: 4),
-          const Icon(Icons.schedule, size: 11, color: muted),
+          Icon(Icons.schedule, size: 11, color: context.pal.muted),
         ],
       ]),
     );
@@ -102,7 +102,7 @@ class ChatBubble extends StatelessWidget {
                       padding: const EdgeInsets.only(left: 4, bottom: 3),
                       child: Text(fromName,
                           style: TextStyle(
-                              color: hexColor(avatarColor),
+                              color: context.pal.fg(hexColor(avatarColor)),
                               fontSize: 12,
                               fontWeight: FontWeight.w800)),
                     ),

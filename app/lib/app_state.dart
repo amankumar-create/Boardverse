@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
@@ -11,7 +12,36 @@ import 'models.dart';
 /// Single ChangeNotifier holding session, realtime connection and screen data.
 /// REST for CRUD, WebSocket for rooms/moves/chat/presence/feed pushes.
 class AppState extends ChangeNotifier {
+  AppState({bool lightTheme = false}) : _lightTheme = lightTheme;
+
   final Api api = Api();
+
+  // ---------- theme ----------
+  static const _themePrefKey = 'boardverse_light_theme';
+  bool _lightTheme;
+
+  /// Whitish light base instead of the default black. Toggled from the
+  /// profile tab, persisted locally so it survives reloads/restarts.
+  bool get lightTheme => _lightTheme;
+
+  /// Saved choice, read before runApp so there's no dark flash.
+  static Future<bool> loadLightTheme() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      return prefs.getBool(_themePrefKey) ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  void setLightTheme(bool light) {
+    if (_lightTheme == light) return;
+    _lightTheme = light;
+    notifyListeners();
+    SharedPreferences.getInstance()
+        .then((prefs) => prefs.setBool(_themePrefKey, light))
+        .catchError((_) => false);
+  }
 
   User? me;
   bool get loggedIn => me != null;

@@ -214,7 +214,7 @@ class _ChessBoardState extends State<_ChessBoard>
     return showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
-        backgroundColor: panel,
+        backgroundColor: context.pal.panel,
         title: const Text('Promote to'),
         content: Row(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -312,8 +312,10 @@ class _ChessBoardState extends State<_ChessBoard>
         _pieceGlyph(kingPiece, fontSize: 16),
         const SizedBox(width: 2),
         Text(name,
-            style: const TextStyle(
-                color: muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
+            style: TextStyle(
+                color: context.pal.muted,
+                fontWeight: FontWeight.w700,
+                fontSize: 12.5)),
         const SizedBox(width: 6),
         Expanded(
           child: SingleChildScrollView(
@@ -327,8 +329,10 @@ class _ChessBoardState extends State<_ChessBoard>
         ),
         if (materialDiff != 0)
           Text(materialDiff > 0 ? '+$materialDiff' : '$materialDiff',
-              style: const TextStyle(
-                  color: lime, fontWeight: FontWeight.w800, fontSize: 12.5)),
+              style: TextStyle(
+                  color: context.pal.fg(lime),
+                  fontWeight: FontWeight.w800,
+                  fontSize: 12.5)),
       ],
     );
   }
@@ -406,9 +410,11 @@ class _ChessBoardState extends State<_ChessBoard>
         Container(
           padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
-            color: const Color(0xFF0A0D05),
+            color: context.pal.light
+                ? const Color(0xFF66713F)
+                : const Color(0xFF0A0D05),
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor),
+            border: Border.all(color: context.pal.border),
           ),
           child: AspectRatio(
             aspectRatio: 1,
@@ -581,8 +587,8 @@ class _ChessBoardState extends State<_ChessBoard>
             textAlign: TextAlign.center,
             style: TextStyle(
                 color: status == 'check' || status == 'checkmate'
-                    ? const Color(0xFFFF5D5D)
-                    : muted,
+                    ? context.pal.fg(danger)
+                    : context.pal.muted,
                 fontSize: 13,
                 fontWeight: FontWeight.w700)),
       ],

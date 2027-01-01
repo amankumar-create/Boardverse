@@ -16,7 +16,7 @@ class LobbyScreen extends StatelessWidget {
     final state = context.read<AppState>();
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: panel,
+      backgroundColor: context.pal.panel,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
@@ -61,10 +61,11 @@ class LobbyScreen extends StatelessWidget {
                     icon: Icons.sports_esports, color: lime, label: 'Play'),
                 const SizedBox(height: 14),
                 if (state.games.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(24),
-                    child:
-                        Center(child: CircularProgressIndicator(color: lime)),
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Center(
+                        child: CircularProgressIndicator(
+                            color: context.pal.fg(lime))),
                   )
                 else
                   GridView.builder(
@@ -89,7 +90,6 @@ class LobbyScreen extends StatelessWidget {
       ),
     );
   }
-
 }
 
 /// Tap-a-tile sheet: choose room size, then Play with AI (bots fill the
@@ -128,7 +128,7 @@ class _GameSheetState extends State<_GameSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: borderColor,
+                  color: context.pal.border,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -310,7 +310,7 @@ class _NumberChip extends StatelessWidget {
       selected: selected,
       label: semanticsLabel,
       child: Material(
-        color: selected ? accent : panel2,
+        color: selected ? accent : context.pal.panel2,
         borderRadius: BorderRadius.circular(20),
         child: InkWell(
           onTap: onTap,
@@ -323,7 +323,7 @@ class _NumberChip extends StatelessWidget {
                     style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w900,
-                        color: selected ? Colors.black : Colors.white)),
+                        color: selected ? Colors.black : context.pal.ink)),
               ),
             ),
           ),

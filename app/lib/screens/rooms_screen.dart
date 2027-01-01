@@ -51,7 +51,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
       child: Column(children: [
         Expanded(
           child: RefreshIndicator(
-            color: orange,
+            color: context.pal.fg(orange),
             onRefresh: state.refreshLobby,
             child: ListView(
               // Always scrollable so pull-to-refresh works when empty.
@@ -62,14 +62,15 @@ class _RoomsScreenState extends State<RoomsScreen> {
                     icon: Icons.meeting_room, color: orange, label: 'Rooms'),
                 const SizedBox(height: 14),
                 if (rooms.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 90),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 90),
                     child: Column(children: [
-                      Text('🚪', style: TextStyle(fontSize: 64)),
-                      SizedBox(height: 10),
+                      const Text('🚪', style: TextStyle(fontSize: 64)),
+                      const SizedBox(height: 10),
                       Text('No rooms yet',
                           style: TextStyle(
-                              color: muted, fontWeight: FontWeight.w800)),
+                              color: context.pal.muted,
+                              fontWeight: FontWeight.w800)),
                     ]),
                   )
                 else
@@ -92,7 +93,7 @@ class _RoomsScreenState extends State<RoomsScreen> {
         // Join by code, pinned: always on screen above the bottom nav,
         // however far the rooms list is scrolled.
         Container(
-          color: const Color(0xFF0A0B10),
+          color: context.pal.nav,
           padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
           child: Row(children: [
             Expanded(
@@ -105,10 +106,10 @@ class _RoomsScreenState extends State<RoomsScreen> {
                     fontSize: 18,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 3),
-                decoration: const InputDecoration(
+                decoration: InputDecoration(
                   hintText: 'CODE',
                   counterText: '',
-                  prefixIcon: Icon(Icons.key, color: orange),
+                  prefixIcon: Icon(Icons.key, color: context.pal.fg(orange)),
                 ),
                 onSubmitted: (_) => _join(state, joinCode.text),
               ),
@@ -203,7 +204,7 @@ class _RoomCard extends StatelessWidget {
                             fontWeight: FontWeight.w900,
                             letterSpacing: 2,
                             fontSize: 12,
-                            color: accent)),
+                            color: context.pal.fg(accent))),
                   ]),
                   const SizedBox(height: 5),
                   if (host != null)
@@ -213,8 +214,8 @@ class _RoomCard extends StatelessWidget {
                       Flexible(
                         child: Text(host.displayName,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                                color: muted,
+                            style: TextStyle(
+                                color: context.pal.muted,
                                 fontSize: 13,
                                 fontWeight: FontWeight.w700)),
                       ),
@@ -228,8 +229,8 @@ class _RoomCard extends StatelessWidget {
                       Container(
                         width: 24,
                         height: 24,
-                        decoration: const BoxDecoration(
-                            color: panel2, shape: BoxShape.circle),
+                        decoration: BoxDecoration(
+                            color: context.pal.border, shape: BoxShape.circle),
                       ),
                   ]),
                 ],
@@ -255,23 +256,24 @@ class _RoomCard extends StatelessWidget {
                 padding:
                     const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFFF5D5D).withValues(alpha: 0.16),
+                  color: danger.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(999),
                 ),
-                child: const Row(mainAxisSize: MainAxisSize.min, children: [
-                  Icon(Icons.circle, size: 9, color: Color(0xFFFF5D5D)),
-                  SizedBox(width: 6),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.circle, size: 9, color: danger),
+                  const SizedBox(width: 6),
                   Text('LIVE',
                       style: TextStyle(
-                          color: Color(0xFFFF5D5D),
+                          color: context.pal.fg(danger),
                           fontWeight: FontWeight.w900,
                           fontSize: 12,
                           letterSpacing: 1)),
                 ]),
               )
             else
-              const Text('Full',
-                  style: TextStyle(color: muted, fontWeight: FontWeight.w900)),
+              Text('Full',
+                  style: TextStyle(
+                      color: context.pal.muted, fontWeight: FontWeight.w900)),
           ]),
         ),
       ),
