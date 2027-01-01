@@ -102,6 +102,7 @@ CustomPainter gameTilePainter(String gameId, {bool light = false}) =>
       'connect-four' => _ConnectFourTilePainter(light),
       'tic-tac-toe' => _TicTacToeTilePainter(light),
       'punchline' => _PunchlineTilePainter(light),
+      'uno' => _UnoTilePainter(light),
       _ => _DiceTilePainter(light),
     };
 
@@ -644,5 +645,64 @@ class _PunchlineTilePainter extends _TilePainter {
               ? const Color(0xFF4C9A06).withValues(alpha: 0.85)
               : lime.withValues(alpha: 0.85)));
     }
+  }
+}
+
+/// Uno: a fanned hand of four colour cards with big glyphs, one wild
+/// peeking behind — match, skip, +2, shout UNO.
+class _UnoTilePainter extends _TilePainter {
+  const _UnoTilePainter(super.light);
+
+  void card(Canvas canvas, double u, double cx, double cy, double angle,
+      Color color, String glyph, Color ink) {
+    canvas.save();
+    canvas.translate(cx * u, cy * u);
+    canvas.rotate(angle);
+    const w = 34.0, h = 50.0;
+    final rect = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(1.5 * u, 2.5 * u), width: w * u, height: h * u),
+        Radius.circular(5 * u));
+    canvas.drawRRect(rect, fill(Colors.black.withValues(alpha: 0.5)));
+    final body = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: w * u, height: h * u),
+        Radius.circular(5 * u));
+    canvas.drawRRect(body, fill(Colors.white));
+    final inner = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset.zero, width: (w - 5) * u, height: (h - 5) * u),
+        Radius.circular(4 * u));
+    canvas.save();
+    canvas.clipRRect(inner);
+    canvas.drawRect(
+        Rect.fromCenter(center: Offset.zero, width: w * u, height: h * u),
+        fill(color));
+    canvas.save();
+    canvas.rotate(-0.6);
+    canvas.drawOval(
+        Rect.fromCenter(
+            center: Offset.zero, width: w * 1.2 * u, height: h * 0.6 * u),
+        fill(Colors.white.withValues(alpha: 0.28)));
+    canvas.restore();
+    canvas.restore();
+    final tp = TextPainter(
+      text: TextSpan(
+        text: glyph,
+        style: TextStyle(
+            fontSize: 19 * u, fontWeight: FontWeight.w900, color: ink),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+    canvas.restore();
+  }
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    card(canvas, u, 26, 54, -0.38, const Color(0xFF3FA9F5), '7', Colors.white);
+    card(canvas, u, 44, 46, -0.13, const Color(0xFF2ED573), '⊘', Colors.white);
+    card(canvas, u, 62, 46, 0.13, const Color(0xFFFFC61A), '+2',
+        const Color(0xFF3A2E00));
+    card(canvas, u, 79, 54, 0.38, const Color(0xFFFF4747), '★', Colors.white);
   }
 }

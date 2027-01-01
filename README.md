@@ -6,7 +6,8 @@ The Flutter web build is served by the Spring Boot app itself, so the whole prod
 one process, one port, one Docker image — deployable free.
 
 **Games:** Ludo (2–4P, captures, safe squares, extra rolls) • Snakes & Ladders (2–4P) •
-Connect Four (2P) • Tic-Tac-Toe (2P, the plugin example) — each vs Bot or with friends in
+Connect Four (2P) • Tic-Tac-Toe (2P, the plugin example) • Chess (2P, full rules) •
+Punchline (3–8P party game) • Uno (2–4P card game, private hands) — each vs Bot or with friends in
 rooms (join by code). **Social:** accounts, profiles, friends with online presence, feed with
 likes/comments, auto match-result posts, leaderboard, in-room chat.
 

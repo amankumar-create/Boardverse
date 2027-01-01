@@ -1,0 +1,226 @@
+import 'package:boardverse_app/games/uno_renderer.dart';
+import 'package:boardverse_app/models.dart';
+import 'package:boardverse_app/theme.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Map<String, dynamic> card(String id, String color, String type, int value) =>
+    {'id': id, 'color': color, 'type': type, 'value': value};
+
+Room roomWith(Map<String, dynamic> state, {int players = 3}) {
+  final seats = [
+    {
+      'id': '1',
+      'displayName': 'Aman',
+      'bot': false,
+      'online': true,
+      'avatarColor': '#B4FF39'
+    },
+    {
+      'id': '2',
+      'displayName': 'Priya',
+      'bot': false,
+      'online': true,
+      'avatarColor': '#FFD23F'
+    },
+    {
+      'id': 'bot-uno-0',
+      'displayName': 'BoardBot 🤖',
+      'bot': true,
+      'online': true,
+      'avatarColor': '#9AA58A'
+    },
+    {
+      'id': '3',
+      'displayName': 'Rohan',
+      'bot': false,
+      'online': true,
+      'avatarColor': '#4DC9FF'
+    },
+  ];
+  return Room.fromJson({
+    'code': 'UNO123',
+    'gameId': 'uno',
+    'gameName': 'Uno',
+    'hostId': '1',
+    'status': 'PLAYING',
+    'minPlayers': 2,
+    'maxPlayers': 4,
+    'seats': seats.take(players).toList(),
+    'state': state,
+  });
+}
+
+Map<String, dynamic> baseState({int turn = 0, int players = 3}) {
+  final ids = ['1', '2', 'bot-uno-0', '3'].take(players).toList();
+  return {
+    'players': ids,
+    'turn': turn,
+    'finished': false,
+    'winner': null,
+    'lastEvent': 'Played red 5',
+    'activeColor': 'red',
+    'direction': 1,
+    'moveSeq': 3,
+    'lastPlayed': null,
+    'lastDraw': null,
+    'finalScore': null,
+    'handCounts': {for (final id in ids) id: id == '2' ? 1 : 7},
+    'unoPlayerIds': ['2'],
+    'discardTop': card('t', 'red', 'number', 5),
+    'discardCount': 4,
+    'drawCount': 80,
+    'myHand': [
+      card('a', 'red', 'number', 3),
+      card('b', 'blue', 'number', 9),
+      card('c', 'wild', 'wild', -1),
+      card('d', 'green', 'number', 5),
+    ],
+    'awaitingDrawDecision': false,
+    'myDrawnCardId': null,
+    'playableCardIds': ['a', 'c', 'd'],
+  };
+}
+
+Future<void> pump(WidgetTester tester, Room room,
+    void Function(Map<String, dynamic>) sendMove,
+    {bool light = false}) async {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(MaterialApp(
+    theme: boardverseTheme(light: light),
+    home: Scaffold(
+      body: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          child: Builder(
+            builder: (context) => unoRenderer(context, room, '1', sendMove),
+          ),
+        ),
+      ),
+    ),
+  ));
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+void main() {
+  testWidgets('table: opponents, counts, UNO badge, piles, hand fan',
+      (tester) async {
+    await pump(tester, roomWith(baseState()), (_) {});
+    expect(find.text('Priya'), findsOneWidget);
+    expect(find.text('BoardBot 🤖'), findsOneWidget);
+    expect(find.text('UNO!'), findsOneWidget); // Priya at 1 card
+    expect(find.text('🃏 7'), findsWidgets);
+    expect(find.byKey(const ValueKey('uno-draw-pile')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-discard-top')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-active-color')), findsOneWidget);
+    expect(find.text('Your turn'), findsOneWidget);
+    for (final id in ['a', 'b', 'c', 'd']) {
+      expect(find.byKey(ValueKey('uno-card-$id')), findsOneWidget);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('playable cards lift, non-playable dim, tap plays',
+      (tester) async {
+    Map<String, dynamic>? sent;
+    await pump(tester, roomWith(baseState()), (m) => sent = m);
+    await tester.pump(const Duration(milliseconds: 300)); // lift settles
+    // Playable red 3 sits higher than dimmed blue 9.
+    final playableY = tester
+        .getTopLeft(find.descendant(
+            of: find.byKey(const ValueKey('uno-card-a')),
+            matching: find.byType(UnoCardFace)))
+        .dy;
+    final dimmedY = tester
+        .getTopLeft(find.descendant(
+            of: find.byKey(const ValueKey('uno-card-b')),
+            matching: find.byType(UnoCardFace)))
+        .dy;
+    expect(playableY, lessThan(dimmedY));
+    // Tapping non-playable does nothing.
+    await tester.tap(find.byKey(const ValueKey('uno-card-b')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, isNull);
+    // Tapping playable plays it in one tap.
+    await tester.tap(find.byKey(const ValueKey('uno-card-a')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, {'action': 'play', 'cardId': 'a'});
+  });
+
+  testWidgets('wild opens colour picker and sends chosen colour',
+      (tester) async {
+    Map<String, dynamic>? sent;
+    await pump(tester, roomWith(baseState()), (m) => sent = m);
+    await tester.tap(find.byKey(const ValueKey('uno-card-c')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.text('Pick a colour'), findsOneWidget);
+    expect(sent, isNull);
+    await tester.tap(find.byKey(const ValueKey('uno-color-green')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent,
+        {'action': 'play', 'cardId': 'c', 'chosenColor': 'green'});
+  });
+
+  testWidgets('draw pile tap draws; awaiting decision shows Pass',
+      (tester) async {
+    Map<String, dynamic>? sent;
+    final s = baseState()
+      ..['playableCardIds'] = <String>[]
+      ..['myHand'] = [card('b', 'blue', 'number', 9)];
+    await pump(tester, roomWith(s), (m) => sent = m);
+    expect(find.text('No match — draw!'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('uno-draw-pile')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, {'action': 'draw'});
+
+    final s2 = baseState()
+      ..['awaitingDrawDecision'] = true
+      ..['myDrawnCardId'] = 'a'
+      ..['playableCardIds'] = ['a'];
+    sent = null;
+    await pump(tester, roomWith(s2), (m) => sent = m);
+    expect(find.text('Play it or pass'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('uno-pass')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, {'action': 'pass'});
+  });
+
+  testWidgets('opponent turn: status names them, cards not tappable',
+      (tester) async {
+    Map<String, dynamic>? sent;
+    final s = baseState(turn: 1)..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(s), (m) => sent = m);
+    expect(find.text('Priya…'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('uno-card-a')));
+    await tester.tap(find.byKey(const ValueKey('uno-draw-pile')));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, isNull);
+  });
+
+  testWidgets('2P and 4P layouts render without overflow, light theme too',
+      (tester) async {
+    await pump(tester, roomWith(baseState(players: 2), players: 2), (_) {});
+    expect(find.text('Priya'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await pump(tester, roomWith(baseState(players: 4), players: 4), (_) {},
+        light: true);
+    expect(find.text('Rohan'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('many cards: hand scrolls horizontally', (tester) async {
+    final s = baseState()
+      ..['myHand'] = [
+        for (var i = 0; i < 16; i++)
+          card('h$i', ['red', 'yellow', 'green', 'blue'][i % 4], 'number',
+              i % 10)
+      ]
+      ..['playableCardIds'] = ['h0', 'h4', 'h8', 'h12'];
+    await pump(tester, roomWith(s), (_) {});
+    expect(find.byKey(const ValueKey('uno-card-h15')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+}

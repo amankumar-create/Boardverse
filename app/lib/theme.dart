@@ -29,6 +29,7 @@ Color gameAccent(String gameId) => switch (gameId) {
       'connect-four' => sky,
       'tic-tac-toe' => gold,
       'punchline' => pink,
+      'uno' => danger,
       _ => lime,
     };
 
