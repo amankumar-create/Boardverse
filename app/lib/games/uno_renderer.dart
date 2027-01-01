@@ -7,11 +7,18 @@ import '../models.dart';
 import '../theme.dart';
 
 /// Uno renderer — Plato-Ocho-style table composition, original art:
-/// opponents fanned around the top (card backs, identity below), draw +
+/// opponents seated around the piles (card backs, identity below), draw +
 /// discard piles in open space at the centre (active colour as a glow
 /// under the discard), and my hand as an overlapping fan with my identity
 /// below it. Playable cards lift and glow; the rest dim. Server state is
 /// per-viewer: my hand is real, opponents are counts only.
+///
+/// Seat map (Aman spec; "Player N" = seat order after me, i.e. the
+/// opponents list starting from the seat after mine; seats stay fixed
+/// when direction reverses — only the turn moves):
+///   2P: You bottom, Player 2 top.
+///   3P: You bottom, Player 2 left, Player 3 right.
+///   4P: You bottom, Player 2 top, Player 3 left, Player 4 right.
 Widget unoRenderer(BuildContext context, Room room, String myUserId,
         void Function(Map<String, dynamic> move) sendMove) =>
     _UnoView(room: room, myUserId: myUserId, sendMove: sendMove);
@@ -285,6 +292,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   final _drawKey = GlobalKey();
   final _handKey = GlobalKey();
   final Map<String, GlobalKey> _seatKeys = {};
+  final Map<String, GlobalKey> _backsKeys = {};
   final Map<String, GlobalKey> _cardKeys = {};
   Rect? _tapRect; // tapped card / deck rect, captured before sendMove
   final Set<String> _hiddenCardIds = {}; // drawn cards held till landing
@@ -294,6 +302,12 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   double get _elapsedMs => _fly.value * _seqTotalMs;
 
   GlobalKey _seatKey(String id) => _seatKeys.putIfAbsent(id, GlobalKey.new);
+  GlobalKey _backsKey(String id) => _backsKeys.putIfAbsent(id, GlobalKey.new);
+
+  /// Flight endpoint for an opponent: their card-backs fan (actual seat
+  /// position — top/left/right), falling back to the whole seat.
+  Rect? _seatFlightRect(String id) =>
+      _cardSized(_rectOf(_backsKey(id)) ?? _rectOf(_seatKey(id)), 40);
   GlobalKey _cardKey(String id) => _cardKeys.putIfAbsent(id, GlobalKey.new);
 
   /// Rect of [key]'s widget in stack-local coordinates, or null if it
@@ -375,7 +389,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
               ? (e.tapRect ??
                   _rectOf(_cardKey(e.playedCard!.id)) ??
                   _rectOf(_handKey))
-              : _cardSized(_rectOf(_seatKey(e.playedBy!)), 40)) ??
+              : _seatFlightRect(e.playedBy!)) ??
           _cardSized(_rectOf(_handKey), 62);
       final to = _rectOf(_discardKey);
       if (from != null && to != null) {
@@ -394,7 +408,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       final deck = e.tapRect ?? _rectOf(_drawKey);
       final dest = e.drawPlayerId == widget.myUserId
           ? _cardSized(_rectOf(_handKey), 62)
-          : _cardSized(_rectOf(_seatKey(e.drawPlayerId!)), 40);
+          : _seatFlightRect(e.drawPlayerId!);
       if (deck != null && dest != null) {
         for (var i = 0; i < e.drawCount; i++) {
           final fan = (i - (e.drawCount - 1) / 2) * 12.0;
@@ -620,6 +634,19 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
         ? null
         : UnoCard.fromJson(
             Map<String, dynamic>.from(state['discardTop'] as Map));
+    // Seat map: opponents in seat order after me (see file doc).
+    final opps = opponents;
+    Seat? topSeat, leftSeat, rightSeat;
+    if (opps.length == 1) {
+      topSeat = opps[0];
+    } else if (opps.length == 2) {
+      leftSeat = opps[0]; // Player 2
+      rightSeat = opps[1]; // Player 3
+    } else if (opps.length >= 3) {
+      topSeat = opps[0]; // Player 2
+      leftSeat = opps[1]; // Player 3
+      rightSeat = opps[2]; // Player 4
+    }
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
       return Stack(
@@ -630,9 +657,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _opponentsRow(width),
+              if (topSeat != null) _topSeatRow(topSeat, width),
               _statusSlot(),
-              _centreTable(top),
+              _middleBand(top, leftSeat, rightSeat),
               _handFan(width),
               _myIdentity(),
             ],
@@ -676,32 +703,57 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 
   // -------------------------------------------------------------- opponents
 
-  Widget _opponentsRow(double width) {
-    final opps = opponents;
-    if (opps.isEmpty) return const SizedBox(height: 88);
-    // 2P: centred. 3P: corners. 4P: left / top-centre / right thirds.
+  /// Top seat (2P Player 2 / 4P Player 2), centred. Fixed height.
+  Widget _topSeatRow(Seat seat, double width) {
     return SizedBox(
-        height: 88,
-        child: Row(
-          mainAxisAlignment: opps.length == 1
-              ? MainAxisAlignment.center
-              : MainAxisAlignment.spaceBetween,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final seat in opps)
-              SizedBox(
-                width: opps.length == 1 ? width * 0.5 : width / opps.length,
-                child: _opponentSeat(seat),
-              ),
-          ],
-        ));
+      key: const ValueKey('uno-seat-top'),
+      height: 88,
+      child: Center(
+        child: SizedBox(width: width * 0.62, child: _opponentSeat(seat)),
+      ),
+    );
   }
 
-  Widget _opponentSeat(Seat seat) {
+  /// Middle band: left seat | central piles | right seat, side seats
+  /// vertically centred beside the piles. Fixed height, piles centred,
+  /// nothing shifts on turn change. 2P has no side seats (piles alone).
+  Widget _middleBand(UnoCard? top, Seat? leftSeat, Seat? rightSeat) {
+    if (leftSeat == null && rightSeat == null) return _centreTable(top);
+    const sideWidth = 100.0;
+    return SizedBox(
+      height: 132,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          SizedBox(
+            key: const ValueKey('uno-seat-left'),
+            width: sideWidth,
+            child: leftSeat == null
+                ? null
+                : _opponentSeat(leftSeat, side: true),
+          ),
+          Expanded(child: _centreTable(top)),
+          SizedBox(
+            key: const ValueKey('uno-seat-right'),
+            width: sideWidth,
+            child: rightSeat == null
+                ? null
+                : _opponentSeat(rightSeat, side: true),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _opponentSeat(Seat seat, {bool side = false}) {
     final count = displayedCount(seat.id);
     final active =
         widget.room.currentPlayerId == seat.id && widget.room.isPlaying;
-    final shownBacks = math.min(count, 7);
+    final shownBacks = math.min(count, side ? 5 : 7);
+    final nameStyle = TextStyle(
+        fontSize: 12.5,
+        fontWeight: active ? FontWeight.w900 : FontWeight.w700,
+        color: active ? context.pal.fg(lime) : context.pal.ink);
     return Column(
       key: _seatKey(seat.id),
       mainAxisSize: MainAxisSize.min,
@@ -710,44 +762,72 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
         SizedBox(
           key: ValueKey('uno-opponent-backs-${seat.id}'),
           height: 40,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              for (var i = 0; i < shownBacks; i++)
-                Transform.translate(
-                  offset: Offset((i - (shownBacks - 1) / 2) * 9, 0),
-                  child: Transform.rotate(
-                    angle: (i - (shownBacks - 1) / 2) * 0.09,
-                    child: const UnoCardBack(width: 24),
+          child: SizedBox(
+            key: _backsKey(seat.id),
+            height: 40,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                for (var i = 0; i < shownBacks; i++)
+                  Transform.translate(
+                    offset: Offset(
+                        (i - (shownBacks - 1) / 2) * (side ? 7 : 9), 0),
+                    child: Transform.rotate(
+                      angle: (i - (shownBacks - 1) / 2) * 0.09,
+                      child: UnoCardBack(width: side ? 22 : 24),
+                    ),
                   ),
-                ),
-              if (count == 0)
-                Text('🏆',
-                    style: TextStyle(fontSize: 22, color: context.pal.ink)),
-            ],
+                if (count == 0)
+                  Text('🏆',
+                      style: TextStyle(fontSize: 22, color: context.pal.ink)),
+              ],
+            ),
           ),
         ),
         const SizedBox(height: 4),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _turnRing(active,
-                avatar(seat.displayName, seat.avatarColor, radius: 15), 15),
-            const SizedBox(width: 5),
-            Flexible(
-              child: Text(seat.displayName,
+        if (side)
+          // Narrow slot: avatar + badge row, name underneath (centred).
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _turnRing(
+                      active,
+                      avatar(seat.displayName, seat.avatarColor, radius: 13),
+                      13),
+                  const SizedBox(width: 4),
+                  _countBadge(count,
+                      uno: count == 1 && widget.room.isPlaying),
+                ],
+              ),
+              Text(seat.displayName,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: active ? FontWeight.w900 : FontWeight.w700,
-                      color: active ? context.pal.fg(lime) : context.pal.ink)),
-            ),
-            const SizedBox(width: 5),
-            _countBadge(count, uno: count == 1 && widget.room.isPlaying),
-          ],
-        ),
+                  textAlign: TextAlign.center,
+                  style: nameStyle),
+            ],
+          )
+        else
+          Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _turnRing(active,
+                  avatar(seat.displayName, seat.avatarColor, radius: 15), 15),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(seat.displayName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: nameStyle),
+              ),
+              const SizedBox(width: 5),
+              _countBadge(count, uno: count == 1 && widget.room.isPlaying),
+            ],
+          ),
       ],
     );
   }

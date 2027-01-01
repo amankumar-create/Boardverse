@@ -486,4 +486,75 @@ void main() {
     expect(find.byKey(const ValueKey('uno-flight-0')), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('3P seats: Player 2 left, Player 3 right, piles centred',
+      (tester) async {
+    await pump(tester, roomWith(baseState()), (_) {});
+    final left = tester.getRect(find.byKey(const ValueKey('uno-seat-left')));
+    final right = tester.getRect(find.byKey(const ValueKey('uno-seat-right')));
+    final desk = tester.getRect(find.byKey(const ValueKey('uno-desk')));
+    final discard =
+        tester.getRect(find.byKey(const ValueKey('uno-discard-top')));
+    expect(find.byKey(const ValueKey('uno-seat-top')), findsNothing);
+    expect(tester.getRect(find.text('Priya')).center.dx,
+        lessThan(desk.center.dx));
+    expect(tester.getRect(find.text('BoardBot 🤖')).center.dx,
+        greaterThan(desk.center.dx));
+    expect(left.center.dx, lessThan(discard.center.dx));
+    expect(right.center.dx, greaterThan(discard.center.dx));
+    expect((left.center.dy - desk.center.dy).abs(), lessThan(20));
+    expect((right.center.dy - desk.center.dy).abs(), lessThan(20));
+    expect(
+        tester
+            .getRect(find.byKey(const ValueKey('uno-opponent-backs-2')))
+            .bottom,
+        lessThanOrEqualTo(tester.getRect(find.text('Priya')).top));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('4P seats: Player 2 top, Player 3 left, Player 4 right',
+      (tester) async {
+    await pump(tester, roomWith(baseState(players: 4), players: 4), (_) {});
+    final top = tester.getRect(find.byKey(const ValueKey('uno-seat-top')));
+    final left = tester.getRect(find.byKey(const ValueKey('uno-seat-left')));
+    final right = tester.getRect(find.byKey(const ValueKey('uno-seat-right')));
+    final desk = tester.getRect(find.byKey(const ValueKey('uno-desk')));
+    expect(tester.getRect(find.text('Priya')).center.dy,
+        lessThan(desk.center.dy));
+    expect((top.center.dx - desk.center.dx).abs(), lessThan(30));
+    expect(tester.getRect(find.text('BoardBot 🤖')).center.dx,
+        lessThan(desk.center.dx));
+    expect(tester.getRect(find.text('Rohan')).center.dx,
+        greaterThan(desk.center.dx));
+    expect(left.center.dx, lessThan(desk.center.dx));
+    expect(right.center.dx, greaterThan(desk.center.dx));
+    expect((left.center.dy - desk.center.dy).abs(), lessThan(20));
+    expect((right.center.dy - desk.center.dy).abs(), lessThan(20));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('flight from left seat starts at that seat', (tester) async {
+    await pump(tester, roomWith(baseState(turn: 1)), (_) {});
+    final backs =
+        tester.getRect(find.byKey(const ValueKey('uno-opponent-backs-2')));
+    final next = baseState(turn: 2)
+      ..['moveSeq'] = 4
+      ..['discardTop'] = card('p', 'red', 'number', 7)
+      ..['lastPlayed'] = {
+        'seq': 4,
+        'playerId': '2',
+        'card': card('p', 'red', 'number', 7),
+      }
+      ..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(next), (_) {});
+    await tester.pump(const Duration(milliseconds: 60));
+    final flight = tester.getRect(find.byKey(const ValueKey('uno-flight-0')));
+    final discard =
+        tester.getRect(find.byKey(const ValueKey('uno-discard-top')));
+    expect(flight.center.dx, lessThan(discard.center.dx - 40));
+    expect((flight.center.dx - backs.center.dx).abs(), lessThan(60));
+    await tester.pump(const Duration(milliseconds: 800));
+    expect(find.byKey(const ValueKey('uno-flight-0')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }
