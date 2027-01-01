@@ -135,9 +135,6 @@ class _RoomScreenState extends State<RoomScreen> {
 
     final renderer = gameRenderers[room.gameId] ?? unknownGameRenderer;
     final iAmHost = room.hostId == me.id;
-    final winnerSeat = room.winnerId == null
-        ? null
-        : room.seats.where((s) => s.id == room.winnerId).firstOrNull;
     _syncEndOverlay(room, me);
 
     return SafeArea(
@@ -178,17 +175,8 @@ class _RoomScreenState extends State<RoomScreen> {
                               // are cropped by) the screen edges.
                               width: math.min(constraints.maxWidth, 680.0),
                               height: constraints.maxHeight,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  if (room.isFinished && _endDismissed)
-                                    _finishedCard(state, room, me, winnerSeat),
-                                  Expanded(
-                                    child: renderer(
-                                        context, room, me.id, state.sendMove),
-                                  ),
-                                ],
-                              ),
+                              child: renderer(
+                                  context, room, me.id, state.sendMove),
                             ),
                           );
                         }
@@ -204,9 +192,6 @@ class _RoomScreenState extends State<RoomScreen> {
                                   crossAxisAlignment:
                                       CrossAxisAlignment.stretch,
                                   children: [
-                                    if (room.isFinished && _endDismissed)
-                                      _finishedCard(
-                                          state, room, me, winnerSeat),
                                     if (room.state != null) ...[
                                       // Fixed-height event slot: appearing/
                                       // disappearing text must not shift the
@@ -239,6 +224,14 @@ class _RoomScreenState extends State<RoomScreen> {
                         );
                       },
                     ),
+              // Dismissed end overlay: one small floating 🏆 reopens it
+              // (actions live there). Positioned overlay — no layout shift.
+              if (room.isFinished && _endDismissed && !_endVisible)
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: _endReopenButton(),
+                ),
               if (_endVisible && room.isFinished)
                 Positioned.fill(child: _gameEndOverlay(state, room, me)),
             ]),
@@ -342,8 +335,8 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   /// Generic game-end overlay for every game: dimmed board, centred
-  /// card, ✕ dismisses to the finished board (compact card keeps the
-  /// same actions reachable). Punchline avatars sort by final
+  /// card, ✕ dismisses to the finished board (floating 🏆 reopens it,
+  /// actions live here). Punchline avatars sort by final
   /// standings with their score; ✕ reveals its detailed FINAL
   /// rankings underneath.
   Widget _gameEndOverlay(AppState state, Room room, User me) {
@@ -455,6 +448,42 @@ class _RoomScreenState extends State<RoomScreen> {
     });
   }
 
+  void _reopenEndOverlay() {
+    AudioManager.instance.play(AudioEvent.buttonTap);
+    setState(() {
+      _endDismissed = false;
+      _endVisible = true;
+    });
+  }
+
+  /// Small floating 🏆 shown on the finished board after the end
+  /// overlay is dismissed; tap reopens it (Rematch / Play vs AI /
+  /// Leave). Sits bottom-right above the chat bar.
+  Widget _endReopenButton() {
+    return Semantics(
+      button: true,
+      label: 'Game result',
+      child: PressableScale(
+        onTap: _reopenEndOverlay,
+        child: Container(
+          key: const ValueKey('game-end-reopen'),
+          width: 52,
+          height: 52,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: context.pal.panel,
+            shape: BoxShape.circle,
+            border: Border.all(color: lime, width: 2),
+            boxShadow: const [
+              BoxShadow(color: Color(0x55000000), blurRadius: 12)
+            ],
+          ),
+          child: const Text('🏆', style: TextStyle(fontSize: 24)),
+        ),
+      ),
+    );
+  }
+
   /// One player in the end card: crown + lime ring for winners,
   /// points earned this match (+100 winner / +10 other humans,
   /// mirroring the backend reward; bots earn none) and career wins.
@@ -514,54 +543,6 @@ class _RoomScreenState extends State<RoomScreen> {
             Text('${seat.wins} wins',
                 style: TextStyle(fontSize: 11, color: context.pal.muted)),
         ],
-      ),
-    );
-  }
-
-  /// Compact finished-match card shown after the end overlay is
-  /// dismissed: result + Lobby + rematch (2P) / Play vs AI.
-  Widget _finishedCard(AppState state, Room room, User me, Seat? winnerSeat) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(children: [
-              Expanded(
-                child: Text(
-                  _endHeadline(room, me),
-                  style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.w900,
-                      color: context.pal.fg(lime)),
-                ),
-              ),
-              FilledButton(
-                onPressed: () {
-                  state.leaveRoom();
-                  widget.onLeave();
-                },
-                child: const Text('🏠 Lobby'),
-              ),
-            ]),
-            if (room.seats.length == 2) _rematchArea(state, room, me),
-            if (_showPlayVsAi(room, me))
-              Padding(
-                padding: const EdgeInsets.only(top: 10),
-                child: Center(
-                  child: FilledButton(
-                    key: const ValueKey('game-end-play-ai'),
-                    onPressed: () => _playVsAi(state, room),
-                    style: FilledButton.styleFrom(
-                        backgroundColor: lime, foregroundColor: Colors.black),
-                    child: const Text('▶ Play vs AI'),
-                  ),
-                ),
-              ),
-          ],
-        ),
       ),
     );
   }
@@ -635,7 +616,7 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
-  /// Rematch row inside the finished card (2-seat rooms only). States:
+  /// Rematch row inside the end overlay (2-seat rooms only). States:
   /// idle -> 🔁 Rematch; I asked -> waiting + cancel; they asked ->
   /// Accept/Decline prompt; they declined or left -> muted note.
   /// Vs a bot the tap restarts instantly (server auto-accepts).
@@ -663,25 +644,28 @@ class _RoomScreenState extends State<RoomScreen> {
                   fontWeight: FontWeight.w900,
                   color: context.pal.fg(accent))),
           const SizedBox(height: 8),
-          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-            FilledButton(
-              onPressed: () {
-                AudioManager.instance.play(AudioEvent.buttonTap);
-                state.rematch('accept');
-              },
-              style: FilledButton.styleFrom(
-                  backgroundColor: lime, foregroundColor: Colors.black),
-              child: const Text('✅ Accept'),
-            ),
-            const SizedBox(width: 10),
-            OutlinedButton(
-              onPressed: () {
-                AudioManager.instance.play(AudioEvent.buttonTap);
-                state.rematch('decline');
-              },
-              child: const Text('✕ Decline'),
-            ),
-          ]),
+          Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 10,
+              runSpacing: 8,
+              children: [
+                FilledButton(
+                  onPressed: () {
+                    AudioManager.instance.play(AudioEvent.buttonTap);
+                    state.rematch('accept');
+                  },
+                  style: FilledButton.styleFrom(
+                      backgroundColor: lime, foregroundColor: Colors.black),
+                  child: const Text('✅ Accept'),
+                ),
+                OutlinedButton(
+                  onPressed: () {
+                    AudioManager.instance.play(AudioEvent.buttonTap);
+                    state.rematch('decline');
+                  },
+                  child: const Text('✕ Decline'),
+                ),
+              ]),
         ]),
       );
     }

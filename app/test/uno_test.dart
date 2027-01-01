@@ -528,18 +528,22 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('4P seats: Player 2 top, Player 3 left, Player 4 right',
+  testWidgets('4P seats cyclic: Player 2 left, Player 3 top, Player 4 right',
       (tester) async {
     await pump(tester, roomWith(baseState(players: 4), players: 4), (_) {});
     final top = tester.getRect(find.byKey(const ValueKey('uno-seat-top')));
     final left = tester.getRect(find.byKey(const ValueKey('uno-seat-left')));
     final right = tester.getRect(find.byKey(const ValueKey('uno-seat-right')));
     final desk = tester.getRect(find.byKey(const ValueKey('uno-desk')));
+    // Priya = Player 2 (next after me) on the left.
     expect(
-        tester.getRect(find.text('Priya')).center.dy, lessThan(desk.center.dy));
+        tester.getRect(find.text('Priya')).center.dx, lessThan(desk.center.dx));
+    expect(left.center.dx, lessThan(desk.center.dx));
+    // BoardBot = Player 3 on top, centred.
+    expect(tester.getRect(find.text('BoardBot 🤖')).center.dy,
+        lessThan(desk.center.dy));
     expect((top.center.dx - desk.center.dx).abs(), lessThan(30));
-    expect(tester.getRect(find.text('BoardBot 🤖')).center.dx,
-        lessThan(desk.center.dx));
+    // Rohan = Player 4 on the right.
     expect(tester.getRect(find.text('Rohan')).center.dx,
         greaterThan(desk.center.dx));
     expect(left.center.dx, lessThan(desk.center.dx));
@@ -646,13 +650,26 @@ void main() {
   });
 
   testWidgets('direction arrows flip on Reverse', (tester) async {
+    double arrowScaleX(String key) {
+      final transform = tester.widget<Transform>(find
+          .ancestor(
+              of: find.byKey(ValueKey(key)), matching: find.byType(Transform))
+          .first);
+      return transform.transform.entry(0, 0);
+    }
+
     await pump(tester, roomWith(baseState()), (_) {});
     expect(find.byKey(const ValueKey('uno-direction-1')), findsOneWidget);
+    // Direction +1 = clockwise: bottom arrow points left, toward
+    // Player 2 in the left seat (unmirrored painter).
+    expect(arrowScaleX('uno-direction-1'), greaterThan(0));
     final reversed = baseState()..['direction'] = -1;
     await pump(tester, roomWith(reversed), (_) {});
     await tester.pump(const Duration(milliseconds: 400)); // flip settles
     expect(find.byKey(const ValueKey('uno-direction--1')), findsOneWidget);
     expect(find.byKey(const ValueKey('uno-direction-1')), findsNothing);
+    expect(arrowScaleX('uno-direction--1'), lessThan(0),
+        reason: 'mirrored: flow now runs the other way around');
     expect(tester.takeException(), isNull);
   });
 

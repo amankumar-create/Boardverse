@@ -22,10 +22,13 @@ import '../theme.dart';
 ///
 /// Seat map (Aman spec; "Player N" = seat order after me, i.e. the
 /// opponents list starting from the seat after mine; seats stay fixed
-/// when direction reverses — only the turn moves):
+/// when direction reverses — only the turn moves). Cyclic around the
+/// table: each next player sits adjacent, so the turn visibly travels
+/// me -> Player 2 -> Player 3 -> Player 4 -> me (clockwise
+/// 6 -> 9 -> 12 -> 3 o'clock in 4P, matching direction +1):
 ///   2P: You bottom, Player 2 top.
 ///   3P: You bottom, Player 2 left, Player 3 right.
-///   4P: You bottom, Player 2 top, Player 3 left, Player 4 right.
+///   4P: You bottom, Player 2 left, Player 3 top, Player 4 right.
 Widget unoRenderer(BuildContext context, Room room, String myUserId,
         void Function(Map<String, dynamic> move) sendMove) =>
     _UnoView(room: room, myUserId: myUserId, sendMove: sendMove);
@@ -756,8 +759,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       leftSeat = opps[0]; // Player 2
       rightSeat = opps[1]; // Player 3
     } else if (opps.length >= 3) {
-      topSeat = opps[0]; // Player 2
-      leftSeat = opps[1]; // Player 3
+      // Cyclic: me (bottom) -> P2 left -> P3 top -> P4 right -> me.
+      leftSeat = opps[0]; // Player 2
+      topSeat = opps[1]; // Player 3
       rightSeat = opps[2]; // Player 4
     }
     return LayoutBuilder(builder: (context, constraints) {
@@ -868,7 +872,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 
   // -------------------------------------------------------------- opponents
 
-  /// Top seat (2P Player 2 / 4P Player 2): backs along the top edge,
+  /// Top seat (2P Player 2 / 4P Player 3): backs along the top edge,
   /// cropped by it, identity below. Fixed height.
   Widget _topSeatRow(Seat seat) {
     final count = displayedCount(seat.id);
@@ -1655,7 +1659,11 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 }
 
 /// Two curved arrows around the discard showing play direction.
-/// Clockwise for direction 1; flips (animated mirror) on Reverse.
+/// Direction +1 (backend: next seat index) is clockwise on screen —
+/// at the bottom of the circle the arrow points left, toward Player 2
+/// in the left seat; left side points up (P2 -> P3 top), top points
+/// right (P3 -> P4 right), right side points down (P4 -> me).
+/// Reverse (-1) mirror-flips the arrows, matching the reversed flow.
 class _DirectionArrows extends StatelessWidget {
   final int direction;
   final double size;

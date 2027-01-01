@@ -26,6 +26,7 @@ AppState finished({
     },
   ],
   Map<String, dynamic>? state,
+  String? rematchRequestedBy,
 }) {
   final app = AppState();
   app.me =
@@ -40,6 +41,7 @@ AppState finished({
     'minPlayers': 2,
     'maxPlayers': seats.length,
     'seats': seats,
+    'rematchRequestedBy': rematchRequestedBy,
     'state': state ??
         {
           'players': [for (final s in seats) s['id']],
@@ -105,17 +107,52 @@ void main() {
     expect(find.byKey(const ValueKey('game-end-overlay')), findsOneWidget);
   });
 
-  testWidgets('dismiss ✕ returns to finished board with actions',
+  testWidgets('dismiss ✕: no old card, floating 🏆 reopens overlay',
       (tester) async {
     phone(tester);
     await tester.pumpWidget(app(finished()));
     await settle(tester);
+    // No trophy button while the overlay is up.
+    expect(find.byKey(const ValueKey('game-end-reopen')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('game-end-close')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const ValueKey('game-end-overlay')), findsNothing);
-    expect(find.text('You won 🏆'), findsOneWidget); // compact card
-    expect(find.text('🏠 Lobby'), findsOneWidget);
+    // Old finished card is gone entirely.
+    expect(find.text('You won 🏆'), findsNothing);
+    expect(find.text('🏠 Lobby'), findsNothing);
+    expect(find.text('🔁 Rematch'), findsNothing);
+    // One small floating 🏆, bottom-right above the chat bar.
+    final trophy = find.byKey(const ValueKey('game-end-reopen'));
+    expect(trophy, findsOneWidget);
+    final rect = tester.getRect(trophy);
+    expect(rect.center.dx, greaterThan(390 / 2));
+    expect(rect.bottom, lessThan(844));
+    expect(rect.width, lessThanOrEqualTo(56));
+    // Tap reopens the overlay with its actions.
+    await tester.tap(trophy);
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('game-end-overlay')), findsOneWidget);
+    expect(find.text('You won 🏆'), findsOneWidget);
     expect(find.text('🔁 Rematch'), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-end-leave')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dim tap dismisses; opponent rematch request reopens',
+      (tester) async {
+    phone(tester);
+    await tester.pumpWidget(app(finished()));
+    await settle(tester);
+    await tester.tapAt(const Offset(20, 120)); // dim, outside the card
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('game-end-overlay')), findsNothing);
+    expect(find.byKey(const ValueKey('game-end-reopen')), findsOneWidget);
+    // Opponent asks for a rematch: overlay comes back on its own.
+    await tester.pumpWidget(app(finished(rematchRequestedBy: '2')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('game-end-overlay')), findsOneWidget);
+    expect(find.text('🔁 Priya wants a rematch!'), findsOneWidget);
+    expect(find.text('✅ Accept'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -261,6 +298,7 @@ void main() {
     expect(find.byKey(const ValueKey('game-end-overlay')), findsNothing);
     expect(find.textContaining('Winner: Priya'), findsOneWidget,
         reason: 'detailed FINAL rankings underneath');
+    expect(find.byKey(const ValueKey('game-end-reopen')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
