@@ -154,6 +154,13 @@ class UnoPluginTest {
         uno.applyMove(s, "a", Map.of("action", "play", "cardId", "x1"));
         assertEquals(3, hand(s, "b").size());
         assertEquals(2, StateUtil.turn(s)); // c — b lost the turn
+        // Penalty draw is reported for the client's staggered animation.
+        @SuppressWarnings("unchecked")
+        Map<String, Object> lastDraw = (Map<String, Object>) s.get("lastDraw");
+        assertEquals("b", lastDraw.get("playerId"));
+        assertEquals(2, lastDraw.get("count"));
+        assertEquals(s.get("moveSeq"), lastDraw.get("seq"));
+        assertEquals(lastDraw, uno.publicState(s, "a").get("lastDraw"));
 
         Map<String, Object> s2 = state(List.of("a", "b"),
                 Map.of("a", List.of(card("x1", "wild", "wild4", -1),
@@ -168,6 +175,10 @@ class UnoPluginTest {
         assertEquals("green", s2.get("activeColor"));
         assertEquals(5, hand(s2, "b").size());
         assertEquals(0, StateUtil.turn(s2)); // 2P: b drew + lost turn, a again
+        @SuppressWarnings("unchecked")
+        Map<String, Object> lastDraw4 = (Map<String, Object>) s2.get("lastDraw");
+        assertEquals("b", lastDraw4.get("playerId"));
+        assertEquals(4, lastDraw4.get("count"));
     }
 
     @Test

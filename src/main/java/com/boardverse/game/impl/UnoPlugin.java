@@ -216,6 +216,11 @@ public class UnoPlugin implements GamePlugin {
                 int n = type.equals("draw2") ? 2 : 4;
                 String victim = playerAt(state, 1);
                 int drawn = drawCards(state, victim, n);
+                // Client animates each penalty card deck -> victim,
+                // sequenced after the played-card flight (same seq).
+                state.put("lastDraw", Map.of(
+                        "playerId", victim, "count", drawn,
+                        "seq", state.get("moveSeq")));
                 event += " · next player draws " + drawn + " and loses a turn";
                 advance(state, 2);
             }

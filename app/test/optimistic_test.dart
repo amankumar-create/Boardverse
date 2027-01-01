@@ -133,6 +133,9 @@ void main() {
     expect(wild['turn'], 2); // victim loses turn
     expect((wild['handCounts'] as Map)['2'], 11); // +4
     expect(wild['drawCount'], 76);
+    expect((wild['lastDraw'] as Map)['playerId'], '2');
+    expect((wild['lastDraw'] as Map)['count'], 4);
+    expect((wild['lastDraw'] as Map)['seq'], wild['moveSeq']);
   });
 
   test('uno reverse flips direction; 2P reverse goes again', () {

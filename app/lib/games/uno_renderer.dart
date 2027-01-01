@@ -268,7 +268,12 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   late final AnimationController _pulse;
   late final AnimationController _fly;
   int _seenSeq = -1;
-  _Flight? _flight;
+  // Flight sequence: a throw plus any staggered penalty draws, on one
+  // timeline. Events arriving mid-sequence (next bot move) queue behind
+  // it instead of replacing it.
+  List<_Flight> _flights = [];
+  final List<_SeqEvent> _queue = [];
+  int _seqTotalMs = 700;
   String? _unoBanner;
   Timer? _bannerTimer;
   UnoCard? _pendingWild;
@@ -282,8 +287,11 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   final Map<String, GlobalKey> _seatKeys = {};
   final Map<String, GlobalKey> _cardKeys = {};
   Rect? _tapRect; // tapped card / deck rect, captured before sendMove
-  String? _hiddenCardId; // drawn card held back until its flight lands
-  String? _revealCardId; // just-drawn card flipping into the hand
+  final Set<String> _hiddenCardIds = {}; // drawn cards held till landing
+  final Set<String> _revealCardIds = {}; // just-landed, flipping in
+
+  bool get _animating => _flights.isNotEmpty || _queue.isNotEmpty;
+  double get _elapsedMs => _fly.value * _seqTotalMs;
 
   GlobalKey _seatKey(String id) => _seatKeys.putIfAbsent(id, GlobalKey.new);
   GlobalKey _cardKey(String id) => _cardKeys.putIfAbsent(id, GlobalKey.new);
@@ -308,20 +316,46 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     _pulse = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 800))
       ..repeat(reverse: true);
-    // Slower, smoother flight (was a jittery 450ms).
     _fly = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 700))
+      ..addListener(_onFlyTick)
       ..addStatusListener((status) {
         if (status == AnimationStatus.completed && mounted) {
-          setState(() {
-            _flight = null;
-            if (_hiddenCardId != null) {
-              _revealCardId = _hiddenCardId;
-              _hiddenCardId = null;
-            }
-          });
+          _landAll();
+          setState(() => _flights = []);
+          if (_queue.isNotEmpty) _startEvent(_queue.removeAt(0));
         }
       });
+  }
+
+  /// Counts/badges update as each flight starts (leaves the pile) and
+  /// lands (joins the hand) — never all at once.
+  void _onFlyTick() {
+    if (_flights.isEmpty || !mounted) return;
+    var changed = false;
+    for (final f in _flights) {
+      if (!f.started && _elapsedMs >= f.delayMs) {
+        f.started = true;
+        changed = true;
+      }
+      if (!f.landed && _elapsedMs >= f.delayMs + f.durationMs) {
+        _land(f);
+        changed = true;
+      }
+    }
+    if (changed) setState(() {});
+  }
+
+  void _land(_Flight f) {
+    f.landed = true;
+    final id = f.revealCardId;
+    if (id != null && _hiddenCardIds.remove(id)) _revealCardIds.add(id);
+  }
+
+  void _landAll() {
+    for (final f in _flights) {
+      if (!f.landed) _land(f);
+    }
   }
 
   /// Card-sized rect centred on a seat/hand area (flight endpoint).
@@ -330,9 +364,96 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       : Rect.fromCenter(
           center: area.center, width: width, height: width * 1.45);
 
-  void _startFlight(_Flight flight) {
-    _flight = flight;
+  /// Build + start the flight timeline for one move event: throw first
+  /// (650ms), penalty/voluntary draws staggered 300ms apart, 600ms each,
+  /// slight fan offset so cards don't fly in a single-file line.
+  void _startEvent(_SeqEvent e) {
+    final flights = <_Flight>[];
+    var drawBaseMs = 0;
+    if (e.playedCard != null) {
+      final from = (e.playedBy == widget.myUserId
+              ? (e.tapRect ??
+                  _rectOf(_cardKey(e.playedCard!.id)) ??
+                  _rectOf(_handKey))
+              : _cardSized(_rectOf(_seatKey(e.playedBy!)), 40)) ??
+          _cardSized(_rectOf(_handKey), 62);
+      final to = _rectOf(_discardKey);
+      if (from != null && to != null) {
+        flights.add(_Flight(
+            card: e.playedCard,
+            from: from,
+            to: to,
+            toDiscard: true,
+            previousDiscard: e.previousDiscard,
+            delayMs: 0,
+            durationMs: 650));
+        drawBaseMs = 550; // first penalty card lifts as throw settles
+      }
+    }
+    if (e.drawCount > 0 && e.drawPlayerId != null) {
+      final deck = e.tapRect ?? _rectOf(_drawKey);
+      final dest = e.drawPlayerId == widget.myUserId
+          ? _cardSized(_rectOf(_handKey), 62)
+          : _cardSized(_rectOf(_seatKey(e.drawPlayerId!)), 40);
+      if (deck != null && dest != null) {
+        for (var i = 0; i < e.drawCount; i++) {
+          final fan = (i - (e.drawCount - 1) / 2) * 12.0;
+          flights.add(_Flight(
+            card: null,
+            from: deck.shift(Offset(fan * 0.3, -i * 2.0)),
+            to: dest.shift(Offset(fan, (i % 2) * 4.0)),
+            toDiscard: false,
+            delayMs: drawBaseMs + i * 300,
+            durationMs: 600,
+            drawPlayerId: e.drawPlayerId,
+            revealCardId:
+                i < e.revealCardIds.length ? e.revealCardIds[i] : null,
+          ));
+        }
+      } else {
+        // No geometry (shouldn't happen): reveal instantly, no pop-hiding.
+        for (final id in e.revealCardIds) {
+          if (_hiddenCardIds.remove(id)) _revealCardIds.add(id);
+        }
+      }
+    }
+    if (flights.isEmpty) {
+      if (_queue.isNotEmpty) _startEvent(_queue.removeAt(0));
+      return;
+    }
+    _flights = flights;
+    _seqTotalMs = flights
+        .map((f) => f.delayMs + f.durationMs)
+        .reduce(math.max);
+    _fly.duration = Duration(milliseconds: _seqTotalMs);
     _fly.forward(from: 0);
+  }
+
+  /// Displayed hand count: final count minus cards still in flight /
+  /// queued, so the badge increments as each card lands.
+  int displayedCount(String playerId) {
+    var pending = 0;
+    for (final f in _flights) {
+      if (f.drawPlayerId == playerId && !f.landed) pending++;
+    }
+    for (final e in _queue) {
+      if (e.drawPlayerId == playerId) pending += e.drawCount;
+    }
+    final total = handCounts[playerId] ??
+        (playerId == widget.myUserId ? myHand.length : 0);
+    return math.max(0, total - pending);
+  }
+
+  /// Draw-pile badge: cards leave the pile as each flight starts.
+  int get displayedDrawCount {
+    var notYetLeft = 0;
+    for (final f in _flights) {
+      if (f.drawPlayerId != null && !f.started) notYetLeft++;
+    }
+    for (final e in _queue) {
+      notYetLeft += e.drawCount;
+    }
+    return ((state['drawCount'] as num?)?.toInt() ?? 0) + notYetLeft;
   }
 
   @override
@@ -340,79 +461,99 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     super.didUpdateWidget(old);
     if (moveSeq < _seenSeq) {
       // Server rejected our optimistic move: AppState rolled the state
-      // back — kill the flight, the card is back in hand.
+      // back — kill flights/queue, the card is back in hand.
       _seenSeq = moveSeq;
-      _flight = null;
-      _hiddenCardId = null;
+      _flights = [];
+      _queue.clear();
+      _hiddenCardIds.clear();
       _fly.stop();
       return;
     }
     if (moveSeq == _seenSeq) {
       // Confirmation of our own optimistic move (we pre-bumped moveSeq
-      // to the server's value): never replay the flight. If it was a
-      // draw, hold the revealed card back until the card-back flight
-      // lands, then flip it in.
+      // to the server's value): never replay flights. Voluntary draw:
+      // hold the revealed card back until its flight lands. Penalty
+      // draw with a short deck: trim unstarted flights the server
+      // couldn't deal.
       final wasOptimisticDraw = old.room.state?['optimisticDraw'] == true;
       if (wasOptimisticDraw && state['optimisticDraw'] != true) {
         final drawnId = state['myDrawnCardId'] as String?;
         final oldIds = ((old.room.state?['myHand'] as List?) ?? [])
             .map((e) => '${(e as Map)['id']}')
             .toSet();
-        final newCard = myHand.where((c) => !oldIds.contains(c.id));
-        final revealId = drawnId ?? (newCard.isEmpty ? null : newCard.first.id);
+        final newCards = myHand.where((c) => !oldIds.contains(c.id));
+        final revealId =
+            drawnId ?? (newCards.isEmpty ? null : newCards.first.id);
         if (revealId != null) {
-          if (_flight != null && _fly.isAnimating) {
-            _hiddenCardId = revealId;
+          final flight = _flights.where((f) => f.drawPlayerId != null);
+          if (flight.isNotEmpty && !flight.first.landed) {
+            flight.first.revealCardId = revealId;
+            _hiddenCardIds.add(revealId);
           } else {
-            _revealCardId = revealId;
+            _revealCardIds.add(revealId);
           }
+        }
+      }
+      final drew = state['lastDraw'] as Map?;
+      if (drew != null && (drew['seq'] as num?)?.toInt() == moveSeq) {
+        final serverCount = (drew['count'] as num?)?.toInt() ?? 0;
+        final drawFlights =
+            _flights.where((f) => f.drawPlayerId != null).toList();
+        if (drawFlights.length > serverCount) {
+          final excess = drawFlights.skip(serverCount).where((f) => !f.started);
+          _flights.removeWhere(excess.contains);
         }
       }
       return;
     }
     _seenSeq = moveSeq;
-    // Animate the newest play/draw from its actor toward the centre/hand.
-    // seq must match this move — a pass leaves lastPlayed untouched and
-    // must not replay it. Our own optimistic moves arrive here too (the
-    // optimistic state bumps moveSeq), starting the flight on tap.
+    // One event per move: a throw AND its penalty draws (+2/+4), or a
+    // voluntary draw. seq must match — a pass leaves lastPlayed/lastDraw
+    // untouched and must not replay them. Our own optimistic moves
+    // arrive here too, starting flights on tap.
     final played = state['lastPlayed'] as Map?;
     final drew = state['lastDraw'] as Map?;
-    if (played != null && (played['seq'] as num?)?.toInt() == moveSeq) {
-      final playerId = '${played['playerId']}';
-      final card =
-          UnoCard.fromJson(Map<String, dynamic>.from(played['card'] as Map));
-      final from = (playerId == widget.myUserId
-              ? (_tapRect ?? _rectOf(_cardKey(card.id)) ?? _rectOf(_handKey))
-              : _cardSized(_rectOf(_seatKey(playerId)), 40)) ??
-          _cardSized(_rectOf(_handKey), 62);
-      final to = _rectOf(_discardKey);
-      if (from != null && to != null) {
-        // Keep the PREVIOUS discard visible underneath while the new
-        // card flies in (optimistic state already swapped discardTop,
-        // which used to make the old top vanish mid-throw).
-        final prevJson = old.room.state?['discardTop'] as Map?;
-        _startFlight(_Flight(
-            card: card,
-            from: from,
-            to: to,
-            toDiscard: true,
-            previousDiscard: prevJson == null
-                ? null
-                : UnoCard.fromJson(Map<String, dynamic>.from(prevJson))));
+    final hasPlayed =
+        played != null && (played['seq'] as num?)?.toInt() == moveSeq;
+    final drawCount = (drew != null &&
+            (drew['seq'] as num?)?.toInt() == moveSeq)
+        ? ((drew['count'] as num?)?.toInt() ?? 0)
+        : 0;
+    if (hasPlayed || drawCount > 0) {
+      final prevJson = old.room.state?['discardTop'] as Map?;
+      final drawPlayerId = drawCount > 0 ? '${drew!['playerId']}' : null;
+      // My penalty cards: hide until each flight lands + flips in.
+      var revealIds = <String>[];
+      if (drawPlayerId == widget.myUserId) {
+        final oldIds = ((old.room.state?['myHand'] as List?) ?? [])
+            .map((e) => '${(e as Map)['id']}')
+            .toSet();
+        revealIds = [
+          for (final c in myHand)
+            if (!oldIds.contains(c.id)) c.id
+        ];
+        _hiddenCardIds.addAll(revealIds);
       }
+      final event = _SeqEvent(
+        playedBy: hasPlayed ? '${played['playerId']}' : null,
+        playedCard: hasPlayed
+            ? UnoCard.fromJson(
+                Map<String, dynamic>.from(played['card'] as Map))
+            : null,
+        previousDiscard: prevJson == null
+            ? null
+            : UnoCard.fromJson(Map<String, dynamic>.from(prevJson)),
+        drawPlayerId: drawPlayerId,
+        drawCount: drawCount,
+        revealCardIds: revealIds,
+        tapRect: _tapRect,
+      );
       _tapRect = null;
-    } else if (drew != null &&
-        (drew['seq'] as num?)?.toInt() == moveSeq &&
-        ((drew['count'] as num?)?.toInt() ?? 0) > 0) {
-      final playerId = '${drew['playerId']}';
-      final from = _tapRect ?? _rectOf(_drawKey);
-      final to = playerId == widget.myUserId
-          ? _cardSized(_rectOf(_handKey), 62)
-          : _cardSized(_rectOf(_seatKey(playerId)), 40);
-      if (from != null && to != null) {
-        _startFlight(_Flight(card: null, from: from, to: to, toDiscard: false));
+      if (_flights.isEmpty) {
+        _startEvent(event);
+      } else {
+        _queue.add(event); // next move waits its turn, no replacement
       }
-      _tapRect = null;
     }
     final event = widget.room.lastEvent;
     if (event.contains('UNO')) {
@@ -497,7 +638,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
               _handFan(width),
             ],
           ),
-          if (_flight != null) _flyingCard(),
+          for (var i = 0; i < _flights.length; i++) _flyingCard(i),
           if (_unoBanner != null)
             Positioned.fill(
               child: IgnorePointer(
@@ -558,7 +699,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   }
 
   Widget _opponentSeat(Seat seat) {
-    final count = handCounts[seat.id] ?? 0;
+    final count = displayedCount(seat.id);
     final active =
         widget.room.currentPlayerId == seat.id && widget.room.isPlaying;
     final shownBacks = math.min(count, 7);
@@ -604,7 +745,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                       color: active ? context.pal.fg(lime) : context.pal.ink)),
             ),
             const SizedBox(width: 5),
-            _countBadge(count, uno: unoIds.contains(seat.id)),
+            _countBadge(count, uno: count == 1 && widget.room.isPlaying),
           ],
         ),
       ],
@@ -696,7 +837,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                   fontSize: 13,
                   fontWeight: FontWeight.w900,
                   color: myTurn ? context.pal.fg(lime) : context.pal.muted)),
-          if (awaitingDecision)
+          if (awaitingDecision && !_animating)
             Positioned(
               right: 4,
               child: FilledButton(
@@ -719,11 +860,16 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     final accent = unoColors[activeColor] ?? lime;
     final mustDraw =
         myTurn && !awaitingDecision && !pendingDraw && playableIds.isEmpty;
-    final canDraw = myTurn && !awaitingDecision && !pendingDraw;
-    final flyingIn = (_flight?.toDiscard ?? false) ? _flight : null;
+    final canDraw =
+        myTurn && !awaitingDecision && !pendingDraw && !_animating;
+    final throwFlight = _flights.where((f) => f.toDiscard && !f.landed);
+    final queuedThrow = _queue.where((e) => e.playedCard != null);
+    final prevDiscard = throwFlight.isNotEmpty
+        ? throwFlight.first.previousDiscard
+        : (queuedThrow.isNotEmpty ? queuedThrow.first.previousDiscard : null);
     // During a throw, the previous top stays visible underneath.
-    final shownTop = flyingIn?.previousDiscard ?? top;
-    final shownTilt = flyingIn?.previousDiscard != null
+    final shownTop = prevDiscard ?? top;
+    final shownTilt = prevDiscard != null
         ? (((moveSeq - 1) % 5) - 2) * 0.045
         : ((moveSeq % 5) - 2) * 0.045;
     return Container(
@@ -789,7 +935,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                         decoration: BoxDecoration(
                             color: context.pal.panel2,
                             borderRadius: BorderRadius.circular(999)),
-                        child: Text('${state['drawCount'] ?? 0}',
+                        child: Text('$displayedDrawCount',
                             style: TextStyle(
                                 fontSize: 10,
                                 fontWeight: FontWeight.w900,
@@ -831,7 +977,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 
   Widget _myHeader() {
     final me = seatOf(widget.myUserId);
-    final count = handCounts[widget.myUserId] ?? myHand.length;
+    final count = displayedCount(widget.myUserId);
     return SizedBox(
         height: 38,
         child: Row(
@@ -849,7 +995,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                     fontWeight: FontWeight.w800,
                     color: context.pal.ink)),
             const SizedBox(width: 6),
-            _countBadge(count, uno: unoIds.contains(widget.myUserId)),
+            _countBadge(count, uno: count == 1 && widget.room.isPlaying),
           ],
         ));
   }
@@ -896,10 +1042,13 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   }
 
   Widget _handCard(UnoCard card, int index, int total, {bool drawn = false}) {
-    final playable = myTurn && !pendingDraw && playableIds.contains(card.id);
+    final playable = myTurn &&
+        !pendingDraw &&
+        !_animating &&
+        playableIds.contains(card.id);
     final dimmed = myTurn && !playable;
-    final hidden = card.id == _hiddenCardId;
-    final revealing = card.id == _revealCardId;
+    final hidden = _hiddenCardIds.contains(card.id);
+    final revealing = _revealCardIds.contains(card.id);
     final tilt = total <= 1 ? 0.0 : (index / (total - 1) - 0.5) * 0.16;
     return Semantics(
       button: true,
@@ -941,8 +1090,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                           duration: const Duration(milliseconds: 380),
                           curve: Curves.easeOutCubic,
                           onEnd: () {
-                            if (mounted && _revealCardId == card.id) {
-                              setState(() => _revealCardId = null);
+                            if (mounted && _revealCardIds.contains(card.id)) {
+                              setState(() => _revealCardIds.remove(card.id));
                             }
                           },
                           builder: (_, t, child) => Transform(
@@ -1052,8 +1201,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   /// path (quadratic bezier, control point lifted), size interpolated
   /// between the two rects, rotation settling onto the discard tilt.
   /// Transform/position only — no layout work per frame.
-  Widget _flyingCard() {
-    final flight = _flight!;
+  Widget _flyingCard(int index) {
+    final flight = _flights[index];
     final from = flight.from;
     final to = flight.to;
     // Arc control point: midpoint lifted toward the table centre.
@@ -1064,7 +1213,11 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     return AnimatedBuilder(
       animation: _fly,
       builder: (_, child) {
-        final t = Curves.easeInOutCubic.transform(_fly.value);
+        // This flight's window on the sequence timeline; outside it the
+        // card isn't airborne yet / has already landed.
+        final local = (_elapsedMs - flight.delayMs) / flight.durationMs;
+        if (local < 0 || local > 1) return const SizedBox.shrink();
+        final t = Curves.easeInOutCubic.transform(local.clamp(0.0, 1.0));
         // Quadratic bezier centre.
         final a = Offset.lerp(from.center, control, t)!;
         final b = Offset.lerp(control, to.center, t)!;
@@ -1079,6 +1232,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
         final flip =
             flight.toDiscard ? 0.0 : (t > 0.78 ? (t - 0.78) / 0.22 : 0.0);
         return Positioned(
+          key: ValueKey('uno-flight-$index'),
           left: centre.dx - width / 2,
           top: centre.dy - width * 1.45 / 2,
           child: IgnorePointer(
@@ -1110,10 +1264,39 @@ class _Flight {
   final Rect to;
   final bool toDiscard;
   final UnoCard? previousDiscard; // shown under a card flying in
-  const _Flight(
+  final int delayMs; // start offset on the sequence timeline
+  final int durationMs;
+  final String? drawPlayerId; // set for draw flights (count increments)
+  String? revealCardId; // own drawn card revealed on landing
+  bool started = false;
+  bool landed = false;
+  _Flight(
       {required this.card,
       required this.from,
       required this.to,
       required this.toDiscard,
-      this.previousDiscard});
+      this.previousDiscard,
+      required this.delayMs,
+      required this.durationMs,
+      this.drawPlayerId,
+      this.revealCardId});
+}
+
+/// One move's animation event: optional throw + optional multi-draw.
+class _SeqEvent {
+  final String? playedBy;
+  final UnoCard? playedCard;
+  final UnoCard? previousDiscard;
+  final String? drawPlayerId;
+  final int drawCount;
+  final List<String> revealCardIds;
+  final Rect? tapRect;
+  const _SeqEvent(
+      {this.playedBy,
+      this.playedCard,
+      this.previousDiscard,
+      this.drawPlayerId,
+      this.drawCount = 0,
+      this.revealCardIds = const [],
+      this.tapRect});
 }

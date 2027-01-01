@@ -357,4 +357,120 @@ void main() {
     expect(settled.card.id, 'p');
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('opponent +2 on me: staggered flights, cards hidden, '
+      'count increments per landing', (tester) async {
+    final start = baseState(turn: 1)
+      ..['playableCardIds'] = <String>[]
+      ..['handCounts'] = {'1': 4, '2': 5, 'bot-uno-0': 7}
+      ..['unoPlayerIds'] = <String>[];
+    await pump(tester, roomWith(start), (_) {});
+    expect(find.text('🃏 4'), findsOneWidget); // my badge
+    final next = baseState(turn: 1) // Priya +2s me, bot's turn next
+      ..['moveSeq'] = 4
+      ..['discardTop'] = card('p', 'red', 'draw2', -1)
+      ..['lastPlayed'] = {
+        'seq': 4,
+        'playerId': '2',
+        'card': card('p', 'red', 'draw2', -1),
+      }
+      ..['lastDraw'] = {'seq': 4, 'playerId': '1', 'count': 2}
+      ..['handCounts'] = {'1': 6, '2': 4, 'bot-uno-0': 7}
+      ..['unoPlayerIds'] = <String>[]
+      ..['myHand'] = [
+        card('a', 'red', 'number', 3),
+        card('b', 'blue', 'number', 9),
+        card('c', 'wild', 'wild', -1),
+        card('d', 'green', 'number', 5),
+        card('e', 'yellow', 'number', 2),
+        card('f', 'blue', 'number', 4),
+      ]
+      ..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(next), (_) {});
+    // Throw airborne; penalty cards not yet, count hasn't jumped,
+    // new cards in hand but invisible.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('uno-flight-0')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-flight-1')), findsNothing);
+    expect(find.text('🃏 4'), findsNWidgets(2)); // Priya 4 + me still 4
+    expect(find.text('🃏 6'), findsNothing);
+    // First penalty flight starts staggered after the throw.
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byKey(const ValueKey('uno-flight-1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-flight-2')), findsNothing);
+    // First lands (~1150ms): count 5, second still flying.
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('🃏 5'), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-flight-2')), findsOneWidget);
+    // Second lands: count 6, sequence done.
+    await tester.pump(const Duration(milliseconds: 600));
+    expect(find.text('🃏 6'), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-flight-2')), findsNothing);
+    await tester.pump(const Duration(milliseconds: 500)); // reveals flip
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opponent +4 on another opponent: count increments x4',
+      (tester) async {
+    final start = baseState(turn: 1, players: 4)
+      ..['playableCardIds'] = <String>[]
+      ..['handCounts'] = {'1': 4, '2': 5, 'bot-uno-0': 3, '3': 7}
+      ..['unoPlayerIds'] = <String>[];
+    await pump(tester, roomWith(start, players: 4), (_) {});
+    final next = baseState(turn: 3, players: 4)
+      ..['moveSeq'] = 4
+      ..['activeColor'] = 'green'
+      ..['discardTop'] = card('p', 'wild', 'wild4', -1)
+      ..['lastPlayed'] = {
+        'seq': 4,
+        'playerId': '2',
+        'card': card('p', 'wild', 'wild4', -1),
+      }
+      ..['lastDraw'] = {'seq': 4, 'playerId': 'bot-uno-0', 'count': 4}
+      ..['handCounts'] = {'1': 4, '2': 4, 'bot-uno-0': 7, '3': 7}
+      ..['unoPlayerIds'] = <String>[]
+      ..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(next, players: 4), (_) {});
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('🃏 3'), findsOneWidget); // bot badge, not yet 7
+    // Landings at ~1150/1450/1750/2050ms.
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.text('🃏 4'), findsWidgets);
+    await tester.pump(const Duration(milliseconds: 1000));
+    expect(find.text('🃏 7'), findsWidgets);
+    expect(find.byKey(const ValueKey('uno-flight-4')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('own optimistic +2: victim count increments, '
+      'confirm does not replay', (tester) async {
+    final s = baseState()
+      ..['handCounts'] = {'1': 4, '2': 5, 'bot-uno-0': 7}
+      ..['unoPlayerIds'] = <String>[]
+      ..['myHand'] = [
+        card('a', 'red', 'number', 3),
+        card('x', 'red', 'draw2', -1),
+        card('b', 'blue', 'number', 9),
+      ]
+      ..['playableCardIds'] = ['a', 'x'];
+    var room = roomWith(s);
+    await pump(tester, room, (m) {
+      room = room.copyWithState(applyOptimisticMove('uno', room.state!, m, 0)!);
+    });
+    await tester.tap(find.byKey(const ValueKey('uno-card-x')));
+    await pump(tester, room, (_) {});
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byKey(const ValueKey('uno-flight-0')), findsOneWidget);
+    expect(find.text('🃏 5'), findsOneWidget); // Priya not yet +2
+    await tester.pump(const Duration(milliseconds: 1100));
+    expect(find.text('🃏 6'), findsOneWidget); // first landed
+    // Server confirms same moveSeq mid-sequence: no restart.
+    final confirmed = Map<String, dynamic>.from(room.state!)
+      ..remove('optimistic');
+    await pump(tester, room.copyWithState(confirmed), (_) {});
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(find.text('🃏 7'), findsWidgets); // Priya 7 (bot also 7)
+    expect(find.byKey(const ValueKey('uno-flight-0')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

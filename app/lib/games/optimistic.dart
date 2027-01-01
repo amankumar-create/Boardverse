@@ -125,7 +125,15 @@ bool _uno(Json state, Map<String, dynamic> move, int mySeat) {
       ];
       state['moveSeq'] = seq;
       state['lastPlayed'] = {'playerId': me, 'card': card, 'seq': seq};
-      state['lastDraw'] = null;
+      // +2/+4: renderer sequences staggered penalty flights after the
+      // throw, count increments per landing (server confirms same seq).
+      state['lastDraw'] = (type == 'draw2' || type == 'wild4')
+          ? {
+              'playerId': players[seatAt(1)],
+              'count': type == 'draw2' ? 2 : 4,
+              'seq': seq,
+            }
+          : null;
       if (hand.isEmpty) {
         state['turn'] = mySeat; // win: server marks finished on confirm
       } else if (type == 'reverse') {
