@@ -226,19 +226,19 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         StatPill(
-                            emoji: '⭐',
+                            icon: Icons.star,
                             value: '${user.points}',
                             color: gold,
                             semanticsLabel: 'points'),
                         const SizedBox(width: 10),
                         StatPill(
-                            emoji: '🏆',
+                            icon: Icons.emoji_events,
                             value: '${user.wins}',
                             color: coral,
                             semanticsLabel: 'wins'),
                         const SizedBox(width: 10),
                         StatPill(
-                            emoji: '🎲',
+                            icon: Icons.casino,
                             value: '${user.gamesPlayed}',
                             color: sky,
                             semanticsLabel: 'games'),

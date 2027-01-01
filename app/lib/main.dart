@@ -120,7 +120,7 @@ class _ShellState extends State<_Shell> {
             ),
       bottomNavigationBar: inRoom
           ? null
-          : _PlayfulNav(
+          : PlayfulNav(
               tab: tab,
               unread: state.dmUnreadTotal,
               onTap: (i) => setState(() => tab = i),
@@ -129,36 +129,39 @@ class _ShellState extends State<_Shell> {
   }
 }
 
-/// Bottom nav: each tab owns a candy colour; selected tab is a coloured
-/// blob with icon + tiny label, the rest are bare icons. No reading needed.
-class _PlayfulNav extends StatelessWidget {
+/// Bottom nav: five equal icon-only slots, always all visible, no text
+/// labels (Aman: icons alone work fine). Selected tab gets its candy
+/// colour + a small soft pill behind the icon; semantics labels keep it
+/// accessible. Material icons throughout for iOS web.
+class PlayfulNav extends StatelessWidget {
   final int tab;
   final int unread;
   final ValueChanged<int> onTap;
-  const _PlayfulNav(
-      {required this.tab, required this.unread, required this.onTap});
+  const PlayfulNav(
+      {super.key, required this.tab, required this.unread, required this.onTap});
 
   static const _tabs = [
     (Icons.sports_esports, 'Play', lime),
-    (Icons.local_fire_department, 'Feed', coral),
+    (Icons.dynamic_feed, 'Feed', coral),
     (Icons.people, 'Friends', sky),
     (Icons.emoji_events, 'Ranks', gold),
-    (Icons.face, 'Me', violet),
+    (Icons.person, 'Me', violet),
   ];
 
   @override
   Widget build(BuildContext context) {
-    return SafeArea(
-      top: false,
-      child: Container(
-        color: const Color(0xFF0A0B10),
-        padding: const EdgeInsets.fromLTRB(10, 8, 10, 6),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceAround,
-          children: [
-            for (var i = 0; i < _tabs.length; i++)
-              _item(i, _tabs[i].$1, _tabs[i].$2, _tabs[i].$3),
-          ],
+    return Container(
+      color: const Color(0xFF0A0B10),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(4, 6, 4, 4),
+          child: Row(
+            children: [
+              for (var i = 0; i < _tabs.length; i++)
+                Expanded(child: _item(i, _tabs[i].$1, _tabs[i].$2, _tabs[i].$3)),
+            ],
+          ),
         ),
       ),
     );
@@ -166,13 +169,14 @@ class _PlayfulNav extends StatelessWidget {
 
   Widget _item(int i, IconData icon, String label, Color color) {
     final selected = tab == i;
-    Widget iconWidget =
-        Icon(icon, size: 25, color: selected ? Colors.black : muted);
+    Widget iconWidget = Icon(icon,
+        size: 24, color: selected ? color : muted);
     if (i == 2 && unread > 0) {
       iconWidget = Badge(
         backgroundColor: pink,
         textColor: Colors.white,
-        label: Text(unread > 9 ? '9+' : '$unread'),
+        label: ExcludeSemantics(
+            child: Text(unread > 9 ? '9+' : '$unread')),
         child: iconWidget,
       );
     }
@@ -182,26 +186,24 @@ class _PlayfulNav extends StatelessWidget {
       label: label,
       child: PressableScale(
         onTap: () => onTap(i),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOutBack,
-          padding:
-              EdgeInsets.symmetric(horizontal: selected ? 16 : 12, vertical: 8),
-          decoration: BoxDecoration(
-            color: selected ? color : Colors.transparent,
-            borderRadius: BorderRadius.circular(999),
+        child: SizedBox(
+          height: 52,
+          child: Center(
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              width: 56,
+              height: 36,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: selected
+                    ? color.withValues(alpha: 0.20)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: iconWidget,
+            ),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            iconWidget,
-            if (selected) ...[
-              const SizedBox(width: 6),
-              Text(label,
-                  style: const TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 13)),
-            ],
-          ]),
         ),
       ),
     );

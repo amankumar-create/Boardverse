@@ -33,7 +33,7 @@ class _FeedScreenState extends State<FeedScreen> {
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
           children: [
             const SectionHeader(
-                icon: Icons.local_fire_department, color: coral, label: 'Feed'),
+                icon: Icons.dynamic_feed, color: coral, label: 'Feed'),
             const SizedBox(height: 16),
             Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
               if (state.me != null) UserAvatar(user: state.me!, radius: 20),
@@ -142,14 +142,19 @@ class _PostCardState extends State<_PostCard> {
               label: post.likedByMe ? 'Unlike' : 'Like',
               child: PressableScale(
                 onTap: () => state.toggleLike(post),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                child: Container(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  alignment: Alignment.centerLeft,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(post.likedByMe ? Icons.favorite : Icons.favorite_border,
-                      color: pink, size: 26),
+                      color: pink, size: 27),
                   const SizedBox(width: 5),
                   Text('${post.likes}',
                       style: const TextStyle(
                           fontWeight: FontWeight.w900, color: pink)),
-                ]),
+                  ]),
+                ),
               ),
             ),
             const SizedBox(width: 26),
@@ -161,14 +166,19 @@ class _PostCardState extends State<_PostCard> {
                   setState(() => showComments = !showComments);
                   if (showComments) await _loadComments();
                 },
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  const Icon(Icons.mode_comment_outlined,
-                      color: teal, size: 24),
+                child: Container(
+                  constraints:
+                      const BoxConstraints(minWidth: 48, minHeight: 48),
+                  alignment: Alignment.centerLeft,
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.chat_bubble_outline,
+                      color: teal, size: 25),
                   const SizedBox(width: 5),
                   Text('${post.comments}',
                       style: const TextStyle(
                           fontWeight: FontWeight.w900, color: teal)),
-                ]),
+                  ]),
+                ),
               ),
             ),
           ]),

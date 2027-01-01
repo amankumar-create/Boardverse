@@ -340,13 +340,13 @@ class _PressableScaleState extends State<PressableScale> {
 
 /// Stat as icon + number in a tinted pill. No label sentence needed.
 class StatPill extends StatelessWidget {
-  final String emoji;
+  final IconData icon;
   final String value;
   final Color color;
   final String semanticsLabel;
   const StatPill({
     super.key,
-    required this.emoji,
+    required this.icon,
     required this.value,
     required this.color,
     required this.semanticsLabel,
@@ -363,7 +363,7 @@ class StatPill extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Text(emoji, style: const TextStyle(fontSize: 16)),
+          Icon(icon, size: 17, color: color),
           const SizedBox(width: 6),
           Text(value,
               style: TextStyle(

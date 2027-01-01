@@ -306,7 +306,7 @@ class _RanksScreenState extends State<RanksScreen> {
                                 fontWeight: FontWeight.w900, fontSize: 16)),
                       ),
                       StatPill(
-                          emoji: '⭐',
+                          icon: Icons.star,
                           value: '${board[i].points}',
                           color: gold,
                           semanticsLabel: 'points'),
@@ -344,7 +344,7 @@ class _RanksScreenState extends State<RanksScreen> {
                   const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5)),
           const SizedBox(height: 5),
           StatPill(
-              emoji: '⭐',
+              icon: Icons.star,
               value: '${user.points}',
               color: color,
               semanticsLabel: 'points'),
@@ -442,19 +442,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
           const SizedBox(height: 18),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             StatPill(
-                emoji: '⭐',
+                icon: Icons.star,
                 value: '${me.points}',
                 color: gold,
                 semanticsLabel: 'points'),
             const SizedBox(width: 10),
             StatPill(
-                emoji: '🏆',
+                icon: Icons.emoji_events,
                 value: '${me.wins}',
                 color: coral,
                 semanticsLabel: 'wins'),
             const SizedBox(width: 10),
             StatPill(
-                emoji: '🎲',
+                icon: Icons.casino,
                 value: '${me.gamesPlayed}',
                 color: sky,
                 semanticsLabel: 'games'),
