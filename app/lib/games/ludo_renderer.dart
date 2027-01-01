@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../models.dart';
 import '../theme.dart';
+import 'dice.dart';
 
 /// Classic Ludo cross board (15x15), drawn with [CustomPainter]; tokens are
 /// overlay widgets so they can pulse, be tapped and slide along their path.
@@ -122,6 +123,16 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
   /// Token key 'seat-token' -> path of cell-unit centres being animated.
   Map<String, List<Offset>> _paths = const {};
 
+  // Dice tumble: starts instantly on tap (or on an opponent's roll
+  // broadcast), ~1.5s, settles on the server number. Token slides queue
+  // behind it so movement never starts before the die lands.
+  int _rollSignal = 0;
+  int _resultSeq = 0;
+  int? _rollResult;
+  bool _diceRolling = false;
+  Map<String, List<Offset>>? _queuedPaths;
+  int _queuedSteps = 0;
+
   List<List<int>> get _tokens => (widget.room.state!['tokens'] as List)
       .map((row) => (row as List).map((e) => (e as num).toInt()).toList())
       .toList();
@@ -165,7 +176,22 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
         }
       }
     }
-    if (changed.isEmpty || changed.length > 2) return;
+    if (changed.isEmpty) {
+      // No token moved: this update is a roll result (awaiting a token
+      // pick, or no legal move / roll again). Feed the tumbling die —
+      // or start the tumble now for an opponent/bot roll.
+      final event = widget.room.lastEvent;
+      final isRoll = widget.room.state!['awaitingMove'] == true ||
+          event.contains('no legal move') ||
+          event.contains('roll again');
+      if (isRoll && event != old.room.lastEvent) {
+        _rollResult = (widget.room.state!['dice'] as num?)?.toInt();
+        _resultSeq++;
+        if (!_diceRolling) _rollSignal++;
+      }
+      return;
+    }
+    if (changed.length > 2) return;
     final offsets = _offsets;
     final paths = <String, List<Offset>>{};
     var maxSteps = 0;
@@ -185,11 +211,14 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
         return; // unexpected jump: snap, no animation
       }
     }
-    _paths = paths;
-    _slide.duration = Duration(milliseconds: (maxSteps * 95).clamp(200, 650));
-    _slide.forward(from: 0).whenComplete(() {
-      if (mounted) setState(() => _paths = const {});
-    });
+    if (_diceRolling) {
+      // Bot/opponent moved while the die is still tumbling: hold the
+      // token slide until it settles.
+      _queuedPaths = paths;
+      _queuedSteps = maxSteps;
+      return;
+    }
+    _startSlide(paths, maxSteps);
   }
 
   Offset _animatedCenter(String key, Offset target) {
@@ -198,6 +227,24 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
     final t = Curves.easeInOut.transform(_slide.value) * (path.length - 1);
     final i = t.floor().clamp(0, path.length - 2);
     return Offset.lerp(path[i], path[i + 1], t - i)!;
+  }
+
+  void _startSlide(Map<String, List<Offset>> paths, int maxSteps) {
+    _paths = paths;
+    _slide.duration = Duration(milliseconds: (maxSteps * 95).clamp(200, 650));
+    _slide.forward(from: 0).whenComplete(() {
+      if (mounted) setState(() => _paths = const {});
+    });
+  }
+
+  void _onDiceRollingChanged(bool rolling) {
+    _diceRolling = rolling;
+    if (!rolling && _queuedPaths != null && mounted) {
+      final paths = _queuedPaths!;
+      final steps = _queuedSteps;
+      _queuedPaths = null;
+      setState(() => _startSlide(paths, steps));
+    }
   }
 
   @override
@@ -252,8 +299,10 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
 
     final status = !room.isPlaying
         ? ''
-        : myTurn
-            ? (awaiting ? 'Pick a glowing token' : 'Your turn — roll!')
+        : _diceRolling
+            ? 'Rolling… 🎲'
+            : myTurn
+                ? (awaiting ? 'Pick a glowing token' : 'Your turn — roll!')
             : '${currentSeat >= 0 ? room.seats[currentSeat].displayName : 'Opponent'} is rolling…';
 
     return Column(
@@ -286,8 +335,11 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
                     ? c + stackOffsets[stackIndex % stackOffsets.length]
                     : c,
                 stackIndex: stackIndex,
-                canMove:
-                    myTurn && s == mySeat && awaiting && movable.contains(t),
+                canMove: myTurn &&
+                    s == mySeat &&
+                    awaiting &&
+                    !_diceRolling &&
+                    movable.contains(t),
               ));
             }
           }
@@ -357,7 +409,14 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
         const SizedBox(height: 10),
         Row(
           children: [
-            _DiceFace(value: dice, size: 46),
+            DiceTumbler(
+              value: dice,
+              rollSignal: _rollSignal,
+              result: _rollResult,
+              resultSeq: _resultSeq,
+              size: 46,
+              onRollingChanged: _onDiceRollingChanged,
+            ),
             const SizedBox(width: 12),
             Expanded(
               child: Row(children: [
@@ -386,10 +445,22 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
               ]),
             ),
             FilledButton(
-              onPressed: (myTurn && !awaiting)
-                  ? () => widget.sendMove({'action': 'roll'})
+              onPressed: (myTurn && !awaiting && !_diceRolling)
+                  ? () {
+                      // Tumble starts this frame; server number lands
+                      // during the ~1.5s roll.
+                      setState(() {
+                        _rollResult = null;
+                        _rollSignal++;
+                      });
+                      widget.sendMove({'action': 'roll'});
+                    }
                   : null,
-              child: Text(awaiting && myTurn ? 'Pick token' : 'Roll dice'),
+              child: Text(_diceRolling
+                  ? 'Rolling…'
+                  : awaiting && myTurn
+                      ? 'Pick token'
+                      : 'Roll dice'),
             ),
           ],
         ),
@@ -470,60 +541,6 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
           ),
         ),
       ),
-    );
-  }
-}
-
-class _DiceFace extends StatelessWidget {
-  final int value;
-  final double size;
-  const _DiceFace({required this.value, required this.size});
-
-  @override
-  Widget build(BuildContext context) {
-    const pips = {
-      1: [4],
-      2: [0, 8],
-      3: [0, 4, 8],
-      4: [0, 2, 6, 8],
-      5: [0, 2, 4, 6, 8],
-      6: [0, 2, 3, 5, 6, 8],
-    };
-    return Container(
-      width: size,
-      height: size,
-      padding: EdgeInsets.all(size * 0.14),
-      decoration: BoxDecoration(
-        color: const Color(0xFFF4F7EC),
-        borderRadius: BorderRadius.circular(size * 0.22),
-        border: Border.all(color: context.pal.border),
-        boxShadow: const [
-          BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 2))
-        ],
-      ),
-      child: value < 1 || value > 6
-          ? Icon(Icons.casino, size: size * 0.55, color: Colors.black54)
-          : GridView.count(
-              crossAxisCount: 3,
-              physics: const NeverScrollableScrollPhysics(),
-              children: [
-                for (var i = 0; i < 9; i++)
-                  Center(
-                    child: Container(
-                      width: size * 0.15,
-                      height: size * 0.15,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: pips[value]!.contains(i)
-                            ? (value == 1
-                                ? const Color(0xFFFF4747)
-                                : Colors.black87)
-                            : Colors.transparent,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
     );
   }
 }

@@ -246,6 +246,26 @@ final Map<String, GameRenderer> gameRenderers = {
 };
 ```
 
+### Optimistic rendering — standing rule for every game
+
+Never make the player wait on a websocket round trip to see their own move:
+
+- **Deterministic move** (placement, card play, submit, vote): apply it
+  locally the instant they tap. Add a case in
+  `app/lib/games/optimistic.dart` (`applyOptimisticMove`); AppState renders
+  it immediately, the server broadcast confirms/supersedes it, and an
+  `ERROR` rolls back to the last confirmed state. Predict the exact next
+  turn when the rules allow (Uno skip/reverse); otherwise lock input.
+- **Server-random outcome** (dice roll, card draw): start the animation
+  instantly on tap and reveal the server's result when it lands — dice
+  tumble ~1.5s and settle on the server number (`games/dice.dart`), a
+  drawn card flies as a card back and flips in on confirm. Never show a
+  guessed outcome, never sit idle waiting for the reply.
+- **Opponent/bot moves** animate on broadcast, with token/card movement
+  sequenced after any dice/card animation, not before it.
+
+A new game that does neither needs a deliberate reason.
+
 ### 3. Test it
 
 Add a unit test next to `GamePluginTest` (win detection + one illegal move),

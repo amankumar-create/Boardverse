@@ -1,3 +1,4 @@
+import 'package:boardverse_app/games/optimistic.dart';
 import 'package:boardverse_app/games/uno_renderer.dart';
 import 'package:boardverse_app/models.dart';
 import 'package:boardverse_app/theme.dart';
@@ -221,6 +222,88 @@ void main() {
       ..['playableCardIds'] = ['h0', 'h4', 'h8', 'h12'];
     await pump(tester, roomWith(s), (_) {});
     expect(find.byKey(const ValueKey('uno-card-h15')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('optimistic play: card leaves hand + flight starts on tap, '
+      'confirm does not replay', (tester) async {
+    late Room room;
+    room = roomWith(baseState());
+    await pump(tester, room, (m) {
+      // Mirror AppState: optimistic state applied synchronously on tap.
+      final next = applyOptimisticMove('uno', room.state!, m, 0)!;
+      room = room.copyWithState(next);
+    });
+    await tester.tap(find.byKey(const ValueKey('uno-card-a')));
+    // Rebuild with optimistic state (what AppState notifyListeners does).
+    await pump(tester, room, (_) {});
+    expect(find.byKey(const ValueKey('uno-card-a')), findsNothing,
+        reason: 'card gone from hand before any server reply');
+    // Flight overlay present (a second copy of the card mid-air) while
+    // the static discard top is hidden.
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.byType(UnoCardFace), findsWidgets);
+    final discardOpacity = tester.widget<Opacity>(find
+        .descendant(
+            of: find.byKey(const ValueKey('uno-discard-top')),
+            matching: find.byType(Opacity))
+        .first);
+    expect(discardOpacity.opacity, 0);
+    // Server confirms with same moveSeq: flight finishes, no replay.
+    final confirmed = Map<String, dynamic>.from(room.state!)
+      ..remove('optimistic');
+    await pump(tester, room.copyWithState(confirmed), (_) {});
+    await tester.pump(const Duration(milliseconds: 800));
+    final settled = tester.widget<Opacity>(find
+        .descendant(
+            of: find.byKey(const ValueKey('uno-discard-top')),
+            matching: find.byType(Opacity))
+        .first);
+    expect(settled.opacity, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('rollback: rejected optimistic play returns card to hand',
+      (tester) async {
+    final original = roomWith(baseState());
+    final optimistic =
+        applyOptimisticMove('uno', original.state!, {'action': 'play', 'cardId': 'a'}, 0)!;
+    await pump(tester, original.copyWithState(optimistic), (_) {});
+    await tester.pump(const Duration(milliseconds: 150));
+    // ERROR: AppState restores confirmed state (moveSeq goes back).
+    await pump(tester, original, (_) {});
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(find.byKey(const ValueKey('uno-card-a')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('optimistic draw: back flies instantly, drawn card reveals '
+      'after landing', (tester) async {
+    final s = baseState()
+      ..['playableCardIds'] = <String>[]
+      ..['myHand'] = [card('b', 'blue', 'number', 9)];
+    var room = roomWith(s);
+    await pump(tester, room, (m) {
+      room = room.copyWithState(
+          applyOptimisticMove('uno', room.state!, m, 0)!);
+    });
+    await tester.tap(find.byKey(const ValueKey('uno-draw-pile')));
+    await pump(tester, room, (_) {});
+    expect(find.text('Drawing…'), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-card-z')), findsNothing);
+    // Server reply mid-flight: drawn red 7, playable, play-or-pass.
+    final confirmed = Map<String, dynamic>.from(room.state!)
+      ..remove('optimistic')
+      ..remove('optimisticDraw')
+      ..['myHand'] = [card('b', 'blue', 'number', 9), card('z', 'red', 'number', 7)]
+      ..['awaitingDrawDecision'] = true
+      ..['myDrawnCardId'] = 'z'
+      ..['playableCardIds'] = ['z'];
+    await pump(tester, room.copyWithState(confirmed), (_) {});
+    await tester.pump(const Duration(milliseconds: 900)); // flight lands
+    expect(find.byKey(const ValueKey('uno-card-z')), findsOneWidget);
+    expect(find.text('Play it or pass'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 500)); // reveal flips
     expect(tester.takeException(), isNull);
   });
 }

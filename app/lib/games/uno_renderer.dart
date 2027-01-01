@@ -259,6 +259,31 @@ class _UnoViewState extends State<_UnoView>
   Timer? _bannerTimer;
   UnoCard? _pendingWild;
 
+  // Real geometry for flights: exact source/dest rects, no approximated
+  // fractions (that was the jitter — cards jumped at start/end).
+  final _stackKey = GlobalKey();
+  final _discardKey = GlobalKey();
+  final _drawKey = GlobalKey();
+  final _handKey = GlobalKey();
+  final Map<String, GlobalKey> _seatKeys = {};
+  final Map<String, GlobalKey> _cardKeys = {};
+  Rect? _tapRect; // tapped card / deck rect, captured before sendMove
+  String? _hiddenCardId; // drawn card held back until its flight lands
+  String? _revealCardId; // just-drawn card flipping into the hand
+
+  GlobalKey _seatKey(String id) => _seatKeys.putIfAbsent(id, GlobalKey.new);
+  GlobalKey _cardKey(String id) => _cardKeys.putIfAbsent(id, GlobalKey.new);
+
+  /// Rect of [key]'s widget in stack-local coordinates, or null if it
+  /// isn't laid out (yet/anymore).
+  Rect? _rectOf(GlobalKey key) {
+    final box = key.currentContext?.findRenderObject() as RenderBox?;
+    final stack =
+        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (box == null || stack == null || !box.hasSize) return null;
+    return box.localToGlobal(Offset.zero, ancestor: stack) & box.size;
+  }
+
   Json get state => widget.room.state ?? const {};
   bool get myTurn => widget.room.isMyTurn(widget.myUserId);
   int get moveSeq => (state['moveSeq'] as num?)?.toInt() ?? 0;
@@ -270,29 +295,102 @@ class _UnoViewState extends State<_UnoView>
     _pulse = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 800))
       ..repeat(reverse: true);
+    // Slower, smoother flight (was a jittery 450ms).
     _fly = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 450));
+        vsync: this, duration: const Duration(milliseconds: 700))
+      ..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() {
+            _flight = null;
+            if (_hiddenCardId != null) {
+              _revealCardId = _hiddenCardId;
+              _hiddenCardId = null;
+            }
+          });
+        }
+      });
+  }
+
+  /// Card-sized rect centred on a seat/hand area (flight endpoint).
+  Rect? _cardSized(Rect? area, double width) => area == null
+      ? null
+      : Rect.fromCenter(
+          center: area.center, width: width, height: width * 1.45);
+
+  void _startFlight(_Flight flight) {
+    _flight = flight;
+    _fly.forward(from: 0);
   }
 
   @override
   void didUpdateWidget(covariant _UnoView old) {
     super.didUpdateWidget(old);
-    if (moveSeq == _seenSeq) return;
+    if (moveSeq < _seenSeq) {
+      // Server rejected our optimistic move: AppState rolled the state
+      // back — kill the flight, the card is back in hand.
+      _seenSeq = moveSeq;
+      _flight = null;
+      _hiddenCardId = null;
+      _fly.stop();
+      return;
+    }
+    if (moveSeq == _seenSeq) {
+      // Confirmation of our own optimistic move (we pre-bumped moveSeq
+      // to the server's value): never replay the flight. If it was a
+      // draw, hold the revealed card back until the card-back flight
+      // lands, then flip it in.
+      final wasOptimisticDraw =
+          old.room.state?['optimisticDraw'] == true;
+      if (wasOptimisticDraw && state['optimisticDraw'] != true) {
+        final drawnId = state['myDrawnCardId'] as String?;
+        final oldIds = ((old.room.state?['myHand'] as List?) ?? [])
+            .map((e) => '${(e as Map)['id']}')
+            .toSet();
+        final newCard = myHand.where((c) => !oldIds.contains(c.id));
+        final revealId =
+            drawnId ?? (newCard.isEmpty ? null : newCard.first.id);
+        if (revealId != null) {
+          if (_flight != null && _fly.isAnimating) {
+            _hiddenCardId = revealId;
+          } else {
+            _revealCardId = revealId;
+          }
+        }
+      }
+      return;
+    }
     _seenSeq = moveSeq;
     // Animate the newest play/draw from its actor toward the centre/hand.
+    // seq must match this move — a pass leaves lastPlayed untouched and
+    // must not replay it. Our own optimistic moves arrive here too (the
+    // optimistic state bumps moveSeq), starting the flight on tap.
     final played = state['lastPlayed'] as Map?;
     final drew = state['lastDraw'] as Map?;
-    if (played != null) {
-      _flight = _Flight(
-        card: UnoCard.fromJson(Map<String, dynamic>.from(played['card'] as Map)),
-        fromPlayer: '${played['playerId']}',
-        toDiscard: true,
-      );
-      _fly.forward(from: 0);
-    } else if (drew != null && ((drew['count'] as num?)?.toInt() ?? 0) > 0) {
-      _flight = _Flight(
-          card: null, fromPlayer: '${drew['playerId']}', toDiscard: false);
-      _fly.forward(from: 0);
+    if (played != null && (played['seq'] as num?)?.toInt() == moveSeq) {
+      final playerId = '${played['playerId']}';
+      final card =
+          UnoCard.fromJson(Map<String, dynamic>.from(played['card'] as Map));
+      final from = (playerId == widget.myUserId
+              ? (_tapRect ?? _rectOf(_cardKey(card.id)) ?? _rectOf(_handKey))
+              : _cardSized(_rectOf(_seatKey(playerId)), 40)) ??
+          _cardSized(_rectOf(_handKey), 62);
+      final to = _rectOf(_discardKey);
+      if (from != null && to != null) {
+        _startFlight(_Flight(card: card, from: from, to: to, toDiscard: true));
+      }
+      _tapRect = null;
+    } else if (drew != null &&
+        (drew['seq'] as num?)?.toInt() == moveSeq &&
+        ((drew['count'] as num?)?.toInt() ?? 0) > 0) {
+      final playerId = '${drew['playerId']}';
+      final from = _tapRect ?? _rectOf(_drawKey);
+      final to = playerId == widget.myUserId
+          ? _cardSized(_rectOf(_handKey), 62)
+          : _cardSized(_rectOf(_seatKey(playerId)), 40);
+      if (from != null && to != null) {
+        _startFlight(_Flight(card: null, from: from, to: to, toDiscard: false));
+      }
+      _tapRect = null;
     }
     final event = widget.room.lastEvent;
     if (event.contains('UNO')) {
@@ -352,6 +450,7 @@ class _UnoViewState extends State<_UnoView>
   String get activeColor => state['activeColor'] as String? ?? 'red';
   int get direction => (state['direction'] as num?)?.toInt() ?? 1;
   bool get awaitingDecision => state['awaitingDrawDecision'] == true && myTurn;
+  bool get pendingDraw => state['optimisticDraw'] == true;
 
   @override
   Widget build(BuildContext context) {
@@ -362,6 +461,7 @@ class _UnoViewState extends State<_UnoView>
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
       return Stack(
+        key: _stackKey,
         clipBehavior: Clip.none,
         children: [
           Column(
@@ -376,7 +476,7 @@ class _UnoViewState extends State<_UnoView>
               _handFan(width),
             ],
           ),
-          if (_flight != null) _flyingCard(width),
+          if (_flight != null) _flyingCard(),
           if (_unoBanner != null)
             Positioned.fill(
               child: IgnorePointer(
@@ -440,6 +540,7 @@ class _UnoViewState extends State<_UnoView>
         widget.room.isPlaying;
     final shownBacks = math.min(count, 7);
     return Column(
+      key: _seatKey(seat.id),
       mainAxisSize: MainAxisSize.min,
       children: [
         // Fanned card backs.
@@ -530,8 +631,9 @@ class _UnoViewState extends State<_UnoView>
 
   Widget _centreTable(UnoCard? top) {
     final accent = unoColors[activeColor] ?? lime;
-    final mustDraw = myTurn && !awaitingDecision && playableIds.isEmpty;
-    final canDraw = myTurn && !awaitingDecision;
+    final mustDraw =
+        myTurn && !awaitingDecision && !pendingDraw && playableIds.isEmpty;
+    final canDraw = myTurn && !awaitingDecision && !pendingDraw;
     final currentSeat = widget.room.currentPlayerId == null
         ? null
         : seatOf(widget.room.currentPlayerId!);
@@ -539,8 +641,10 @@ class _UnoViewState extends State<_UnoView>
         ? (state['finalScore'] != null
             ? '🏆 +${state['finalScore']} pts'
             : '')
-        : awaitingDecision
-            ? 'Play it or pass'
+        : pendingDraw
+            ? 'Drawing…'
+            : awaitingDecision
+                ? 'Play it or pass'
             : myTurn
                 ? (mustDraw ? 'No match — draw!' : 'Your turn')
                 : '${currentSeat?.displayName ?? '…'}…';
@@ -591,7 +695,10 @@ class _UnoViewState extends State<_UnoView>
             child: GestureDetector(
               key: const ValueKey('uno-draw-pile'),
               onTap: canDraw
-                  ? () => widget.sendMove({'action': 'draw'})
+                  ? () {
+                      _tapRect = _rectOf(_drawKey);
+                      widget.sendMove({'action': 'draw'});
+                    }
                   : null,
               child: AnimatedBuilder(
                 animation: _pulse,
@@ -619,7 +726,7 @@ class _UnoViewState extends State<_UnoView>
                   children: [
                     const Positioned(
                         left: 3, top: 3, child: UnoCardBack(width: 58)),
-                    const UnoCardBack(width: 58),
+                    UnoCardBack(key: _drawKey, width: 58),
                     Positioned(
                       right: -8,
                       bottom: -8,
@@ -654,7 +761,15 @@ class _UnoViewState extends State<_UnoView>
                       offset: Offset(2, 3),
                       blurRadius: 5)
                 ]),
-                child: UnoCardFace(card: top, width: 58),
+                // While a card is flying in, the static top stays hidden
+                // so the card doesn't exist in two places at once.
+                child: Opacity(
+                  opacity: (_flight?.toDiscard ?? false) &&
+                          _flight!.card?.id == top.id
+                      ? 0
+                      : 1,
+                  child: UnoCardFace(key: _discardKey, card: top, width: 58),
+                ),
               ),
             ),
           const SizedBox(width: 22),
@@ -733,6 +848,7 @@ class _UnoViewState extends State<_UnoView>
     final fanWidth = cardW + step * (hand.length - 1);
     final drawnId = state['myDrawnCardId'] as String?;
     return SizedBox(
+      key: _handKey,
       height: cardH + 26,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
@@ -756,8 +872,11 @@ class _UnoViewState extends State<_UnoView>
   }
 
   Widget _handCard(UnoCard card, int index, int total, {bool drawn = false}) {
-    final playable = myTurn && playableIds.contains(card.id);
+    final playable =
+        myTurn && !pendingDraw && playableIds.contains(card.id);
     final dimmed = myTurn && !playable;
+    final hidden = card.id == _hiddenCardId;
+    final revealing = card.id == _revealCardId;
     final tilt = total <= 1 ? 0.0 : (index / (total - 1) - 0.5) * 0.16;
     return Semantics(
       button: true,
@@ -789,7 +908,34 @@ class _UnoViewState extends State<_UnoView>
                           blurRadius: 3),
                   ],
                 ),
-                child: UnoCardFace(card: card, width: 62),
+                child: Opacity(
+                  // Drawn card stays invisible until its flight lands,
+                  // then flips in (scaleX sweep) as the reveal.
+                  opacity: hidden ? 0 : 1,
+                  child: revealing
+                      ? TweenAnimationBuilder<double>(
+                          key: ValueKey('uno-reveal-${card.id}'),
+                          tween: Tween(begin: 0, end: 1),
+                          duration: const Duration(milliseconds: 380),
+                          curve: Curves.easeOutCubic,
+                          onEnd: () {
+                            if (mounted && _revealCardId == card.id) {
+                              setState(() => _revealCardId = null);
+                            }
+                          },
+                          builder: (_, t, child) => Transform(
+                            alignment: Alignment.center,
+                            transform: Matrix4.identity()
+                              ..setEntry(3, 2, 0.001)
+                              ..rotateY((1 - t) * math.pi / 2),
+                            child: child,
+                          ),
+                          child: UnoCardFace(
+                              key: _cardKey(card.id), card: card, width: 62),
+                        )
+                      : UnoCardFace(
+                          key: _cardKey(card.id), card: card, width: 62),
+                ),
               ),
             ),
           ),
@@ -799,6 +945,7 @@ class _UnoViewState extends State<_UnoView>
   }
 
   void _tapCard(UnoCard card) {
+    _tapRect = _rectOf(_cardKey(card.id));
     if (card.isWild) {
       setState(() => _pendingWild = card);
     } else {
@@ -880,45 +1027,55 @@ class _UnoViewState extends State<_UnoView>
   // -------------------------------------------------------------- flight
 
   /// Card flying hand/opponent -> discard, or draw pile -> hand/opponent.
-  /// Positions are fractions of the table width; exact seat geometry is
-  /// approximated (opponents top, me bottom, piles centre) which reads
-  /// perfectly well at 450ms.
-  Widget _flyingCard(double width) {
+  /// Exact source/dest rects captured from the laid-out widgets, an arc
+  /// path (quadratic bezier, control point lifted), size interpolated
+  /// between the two rects, rotation settling onto the discard tilt.
+  /// Transform/position only — no layout work per frame.
+  Widget _flyingCard() {
     final flight = _flight!;
-    final opps = opponents;
-    final oppIdx = opps.indexWhere((s) => s.id == flight.fromPlayer);
-    final isMe = flight.fromPlayer == widget.myUserId;
-    final seatX = isMe
-        ? width / 2
-        : opps.length <= 1
-            ? width / 2
-            : width * (oppIdx + 0.5) / opps.length;
-    final seatY = isMe ? 430.0 : 30.0;
-    const centreX = 0.56; // discard pile, fraction of width
-    const centreY = 185.0;
-    const drawX = 0.40;
+    final from = flight.from;
+    final to = flight.to;
+    // Arc control point: midpoint lifted toward the table centre.
+    final mid = Offset.lerp(from.center, to.center, 0.5)!;
+    final lift = (from.center - to.center).distance * 0.22 + 24;
+    final control = mid + Offset(0, flight.toDiscard ? -lift : -lift * 0.7);
+    final endTilt = ((moveSeq % 5) - 2) * 0.045;
     return AnimatedBuilder(
       animation: _fly,
       builder: (_, child) {
-        final t = Curves.easeOutCubic.transform(_fly.value);
-        final fromX = flight.toDiscard ? seatX : width * drawX;
-        final fromY = flight.toDiscard ? centreY - (centreY - seatY) : centreY;
-        final toX = flight.toDiscard ? width * centreX : seatX;
-        final toY = flight.toDiscard ? centreY : seatY;
-        final x = fromX + (toX - fromX) * t;
-        final y = (flight.toDiscard ? seatY : fromY) +
-            (toY - (flight.toDiscard ? seatY : fromY)) * t;
+        final t = Curves.easeInOutCubic.transform(_fly.value);
+        // Quadratic bezier centre.
+        final a = Offset.lerp(from.center, control, t)!;
+        final b = Offset.lerp(control, to.center, t)!;
+        final centre = Offset.lerp(a, b, t)!;
+        final width = from.width + (to.width - from.width) * t;
+        // Slight grow mid-flight, settle exactly onto the dest rect.
+        final scale = 1 + math.sin(t * math.pi) * 0.08;
+        final angle = flight.toDiscard
+            ? (1 - t) * 0.30 + endTilt * t
+            : (1 - t) * -0.18;
+        // Draw flights flip near the end (back -> face reveal happens in
+        // the hand; here the back just turns edge-on as it lands).
+        final flip = flight.toDiscard
+            ? 0.0
+            : (t > 0.78 ? (t - 0.78) / 0.22 : 0.0);
         return Positioned(
-          left: x - 29,
-          top: y - 42,
+          left: centre.dx - width / 2,
+          top: centre.dy - width * 1.45 / 2,
           child: IgnorePointer(
-            child: Opacity(
-              opacity: _fly.value >= 1 ? 0 : 1,
-              child: Transform.rotate(
-                angle: (1 - t) * 0.35,
-                child: flight.card != null
-                    ? UnoCardFace(card: flight.card!, width: 58)
-                    : const UnoCardBack(width: 58),
+            child: Transform.rotate(
+              angle: angle,
+              child: Transform.scale(
+                scale: scale,
+                child: Transform(
+                  alignment: Alignment.center,
+                  transform: Matrix4.identity()
+                    ..setEntry(3, 2, 0.001)
+                    ..rotateY(flip * math.pi / 2),
+                  child: flight.card != null
+                      ? UnoCardFace(card: flight.card!, width: width)
+                      : UnoCardBack(width: width),
+                ),
               ),
             ),
           ),
@@ -930,8 +1087,12 @@ class _UnoViewState extends State<_UnoView>
 
 class _Flight {
   final UnoCard? card; // null = card back (a draw)
-  final String fromPlayer;
+  final Rect from;
+  final Rect to;
   final bool toDiscard;
   const _Flight(
-      {required this.card, required this.fromPlayer, required this.toDiscard});
+      {required this.card,
+      required this.from,
+      required this.to,
+      required this.toDiscard});
 }

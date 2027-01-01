@@ -10,9 +10,13 @@ import '../models.dart';
 /// rolls back to it if the server replies ERROR; the next ROOM_UPDATE
 /// always supersedes the optimistic state, so divergence self-heals.
 ///
-/// Only deterministic placement games opt in. Dice games (Ludo, Snakes &
-/// Ladders) are excluded: their outcome is server randomness, so there is
-/// nothing truthful to render early.
+/// STANDING RULE (all current and future games): optimistic-first.
+///  * Deterministic move (placement, card play, submit, vote): apply it
+///    locally the instant the player taps; the server confirms after.
+///  * Server-random outcome (dice roll, card draw): start the animation
+///    instantly on tap and reveal the server's result when it lands —
+///    never show a guessed outcome, never wait idle for the reply.
+/// A game that does neither needs a deliberate reason.
 ///
 /// Returns the optimistic state, or null when the game/move has no
 /// optimistic rendering (caller then just sends the move as before).
@@ -20,23 +24,142 @@ Json? applyOptimisticMove(
     String gameId, Json state, Map<String, dynamic> move, int mySeat) {
   if (mySeat < 0) return null;
   // Deep-copy so the confirmed state stays pristine for rollback.
-  final next =
-      Map<String, dynamic>.from(jsonDecode(jsonEncode(state)) as Map);
+  final next = Map<String, dynamic>.from(jsonDecode(jsonEncode(state)) as Map);
   final applied = switch (gameId) {
     'chess' => _chess(next, move),
     'tic-tac-toe' => _ticTacToe(next, move, mySeat),
     'connect-four' => _connectFour(next, move, mySeat),
+    'uno' => _uno(next, move, mySeat),
+    'punchline' => _punchline(next, move),
     _ => false,
   };
   if (!applied) return null;
   next['optimistic'] = true;
   // Hand the turn over locally so the UI stops accepting input and shows
-  // "waiting" until the server confirms.
-  final players = (next['players'] as List?) ?? [];
-  if (players.length > 1) {
-    next['turn'] = (mySeat + 1) % players.length;
+  // "waiting" until the server confirms — unless the game handler already
+  // predicted the exact next turn (Uno skip/reverse/…) or has no turns
+  // to hand over (Punchline phases, Uno draw awaiting the reveal).
+  if (next.remove('optimisticTurnSet') != true) {
+    final players = (next['players'] as List?) ?? [];
+    if (players.length > 1) {
+      next['turn'] = (mySeat + 1) % players.length;
+    }
   }
   return next;
+}
+
+/// Punchline: submit/vote are deterministic — show the locked-in state
+/// the instant the player taps instead of after the round trip.
+bool _punchline(Json state, Map<String, dynamic> move) {
+  switch (move['action']) {
+    case 'submit':
+      final text = (move['text'] as String?)?.trim() ?? '';
+      if (text.isEmpty || state['myAnswerSubmitted'] == true) return false;
+      state['myAnswerSubmitted'] = true;
+      state['myAnswer'] = text;
+      state['submittedCount'] =
+          ((state['submittedCount'] as num?)?.toInt() ?? 0) + 1;
+    case 'vote':
+      final id = move['answerId'] as String?;
+      if (id == null || state['myVoteAnswerId'] != null) return false;
+      state['myVoteAnswerId'] = id;
+      state['votedCount'] = ((state['votedCount'] as num?)?.toInt() ?? 0) + 1;
+    default:
+      return false;
+  }
+  state['optimisticTurnSet'] = true; // phase game: no turn to flip
+  return true;
+}
+
+/// Uno. Play/pass are fully deterministic given direction + seats, so the
+/// next turn is predicted exactly (skip/reverse/+2/+4/win included).
+/// Draw is server-random: we only mark the pending draw (input locked,
+/// card-back flight starts instantly); the card itself is revealed when
+/// the server state lands. moveSeq is bumped locally to the value the
+/// server will broadcast, so the confirmation doesn't replay the flight.
+bool _uno(Json state, Map<String, dynamic> move, int mySeat) {
+  final players = ((state['players'] as List?) ?? []).map((e) => '$e').toList();
+  if (players.length < 2 || mySeat >= players.length) return false;
+  final me = players[mySeat];
+  final direction = (state['direction'] as num?)?.toInt() ?? 1;
+  final seq = ((state['moveSeq'] as num?)?.toInt() ?? 0) + 1;
+  int seatAt(int steps, [int dir = 0]) =>
+      (mySeat + (dir == 0 ? direction : dir) * steps) % players.length;
+  final counts = Map<String, dynamic>.from(
+      (state['handCounts'] as Map?) ?? const {});
+
+  switch (move['action']) {
+    case 'play':
+      final hand = ((state['myHand'] as List?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      final idx = hand.indexWhere((c) => '${c['id']}' == '${move['cardId']}');
+      if (idx < 0) return false;
+      final card = hand.removeAt(idx);
+      final type = card['type'] as String? ?? 'number';
+      final wild = type == 'wild' || type == 'wild4';
+      final chosen = move['chosenColor'] as String?;
+      if (wild && chosen == null) return false;
+      state['myHand'] = hand;
+      state['discardTop'] = card;
+      state['discardCount'] =
+          ((state['discardCount'] as num?)?.toInt() ?? 0) + 1;
+      state['activeColor'] = wild ? chosen : card['color'];
+      state['awaitingDrawDecision'] = false;
+      state['myDrawnCardId'] = null;
+      state['playableCardIds'] = <String>[];
+      counts[me] = hand.length;
+      // Victim of +2/+4 draws and loses the turn (deck-short edge cases
+      // self-heal on the server broadcast).
+      if (type == 'draw2' || type == 'wild4') {
+        final n = type == 'draw2' ? 2 : 4;
+        final victim = players[seatAt(1)];
+        counts[victim] = ((counts[victim] as num?)?.toInt() ?? 0) + n;
+        final drawCount = (state['drawCount'] as num?)?.toInt() ?? 0;
+        state['drawCount'] = drawCount > n ? drawCount - n : 0;
+      }
+      state['handCounts'] = counts;
+      state['unoPlayerIds'] = [
+        for (final e in counts.entries)
+          if ((e.value as num).toInt() == 1) e.key
+      ];
+      state['moveSeq'] = seq;
+      state['lastPlayed'] = {'playerId': me, 'card': card, 'seq': seq};
+      state['lastDraw'] = null;
+      if (hand.isEmpty) {
+        state['turn'] = mySeat; // win: server marks finished on confirm
+      } else if (type == 'reverse') {
+        state['direction'] = -direction;
+        state['turn'] = seatAt(players.length == 2 ? 2 : 1, -direction);
+      } else if (type == 'skip' || type == 'draw2' || type == 'wild4') {
+        state['turn'] = seatAt(2);
+      } else {
+        state['turn'] = seatAt(1);
+      }
+    case 'draw':
+      if (state['awaitingDrawDecision'] == true) return false;
+      state['optimisticDraw'] = true; // renderer flies a card back now
+      state['playableCardIds'] = <String>[]; // input locked till reveal
+      final drawCount = (state['drawCount'] as num?)?.toInt() ?? 0;
+      if (drawCount > 0) state['drawCount'] = drawCount - 1;
+      counts[me] = ((counts[me] as num?)?.toInt() ?? 0) + 1;
+      state['handCounts'] = counts;
+      state['moveSeq'] = seq;
+      state['lastPlayed'] = null;
+      state['lastDraw'] = {'playerId': me, 'count': 1, 'seq': seq};
+      state['turn'] = mySeat; // server decides: play-or-pass, or advance
+    case 'pass':
+      if (state['awaitingDrawDecision'] != true) return false;
+      state['awaitingDrawDecision'] = false;
+      state['myDrawnCardId'] = null;
+      state['playableCardIds'] = <String>[];
+      state['moveSeq'] = seq;
+      state['turn'] = seatAt(1);
+    default:
+      return false;
+  }
+  state['optimisticTurnSet'] = true;
+  return true;
 }
 
 bool _ticTacToe(Json state, Map<String, dynamic> move, int mySeat) {
