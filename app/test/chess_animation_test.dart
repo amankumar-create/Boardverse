@@ -53,19 +53,19 @@ void main() {
     await tester.pumpWidget(app(chessRoom(start, null, [])));
     await tester.pump();
     // 16 white + 16 black glyphs on the board (plus captured-row labels).
-    final pawnsBefore = find.text('♟').evaluate().length;
+    final pawnsBefore = find.text('♟\uFE0E').evaluate().length;
 
     await tester.pumpWidget(
         app(chessRoom(afterE4, {'from': 'e2', 'to': 'e4'}, ['e2e4'])));
     await tester.pump(const Duration(milliseconds: 100));
     // Mid-slide the moving pawn renders in the overlay; board still shows
     // all 16 pawns exactly once (destination hidden in static grid).
-    expect(find.text('♟').evaluate().length, pawnsBefore);
+    expect(find.text('♟\uFE0E').evaluate().length, pawnsBefore);
     expect(find.byKey(const Key('chess-move-overlay')), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pump();
-    expect(find.text('♟').evaluate().length, pawnsBefore);
+    expect(find.text('♟\uFE0E').evaluate().length, pawnsBefore);
   });
 
   testWidgets('no animation on first load mid-game', (tester) async {
@@ -74,5 +74,26 @@ void main() {
         .pumpWidget(app(chessRoom(mid, {'from': 'e2', 'to': 'e4'}, ['e2e4'])));
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.byKey(const Key('chess-move-overlay')), findsNothing);
+  });
+
+  testWidgets('white and black pieces have distinct fill colours',
+      (tester) async {
+    const start = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+    await tester.pumpWidget(app(chessRoom(start, null, [])));
+    await tester.pump();
+    final pawnFills = tester
+        .widgetList<Text>(find.text('♟\uFE0E'))
+        .map((t) => t.style?.color)
+        .whereType<Color>()
+        .toSet();
+    // Cream-white fill for White pawns, near-black fill for Black pawns.
+    expect(pawnFills, contains(const Color(0xFFFFFBEB)));
+    expect(pawnFills, contains(const Color(0xFF0D0D0D)));
+    // Outline layer present for both sides (stroke paint, no fill colour).
+    final outlines = tester
+        .widgetList<Text>(find.text('♟\uFE0E'))
+        .where((t) => t.style?.foreground != null)
+        .length;
+    expect(outlines, greaterThanOrEqualTo(16));
   });
 }

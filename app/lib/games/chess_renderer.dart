@@ -22,6 +22,16 @@ const _glyphs = {
 };
 const _values = {'p': 1, 'n': 3, 'b': 3, 'r': 5, 'q': 9, 'k': 0};
 
+// Piece colours: cream-white with a near-black outline vs near-black with a
+// cream outline, so both sides read instantly on light and dark squares.
+const _whiteFill = Color(0xFFFFFBEB);
+const _whiteOutline = Color(0xFF141414);
+const _blackFill = Color(0xFF0D0D0D);
+const _blackOutline = Color(0xFFFFF3C4);
+// Board squares: pale lime-cream light, deep olive dark.
+const _lightSquare = Color(0xFFDCE8B4);
+const _darkSquare = Color(0xFF3F5226);
+
 class _ChessBoard extends StatefulWidget {
   final Room room;
   final String myUserId;
@@ -213,16 +223,8 @@ class _ChessBoardState extends State<_ChessBoard>
               IconButton(
                 iconSize: 44,
                 onPressed: () => Navigator.pop(context, p),
-                icon: Text(_glyphs[p]!,
-                    style: TextStyle(
-                      fontSize: 44,
-                      color: iAmWhite ? Colors.white : Colors.black,
-                      shadows: [
-                        Shadow(
-                            color: iAmWhite ? Colors.black : Colors.white70,
-                            blurRadius: 3),
-                      ],
-                    )),
+                icon: _pieceGlyph(iAmWhite ? p.toUpperCase() : p,
+                    fontSize: 44),
               ),
           ],
         ),
@@ -230,52 +232,79 @@ class _ChessBoardState extends State<_ChessBoard>
     );
   }
 
-  Widget _pieceGlyph(String piece, {double opacity = 1, double scale = 1}) {
+  /// One chess piece: filled glyph painted twice — contrasting outline
+  /// (stroke) behind, fill in front — so White (cream/black outline) and
+  /// Black (near-black/cream outline) are unmistakable on either square
+  /// colour. U+FE0E forces text presentation so platforms don't substitute
+  /// a grey colour-emoji glyph that ignores [TextStyle.color].
+  Widget _pieceGlyph(String piece,
+      {double opacity = 1, double scale = 1, double fontSize = 40}) {
+    final isWhite = piece == piece.toUpperCase();
+    final glyph = '${_glyphs[piece.toLowerCase()]}'
+        '\uFE0E';
+    final strokeWidth = (fontSize * 0.09).clamp(1.2, 4.0);
     return Opacity(
       opacity: opacity,
       child: Transform.scale(
         scale: scale,
         child: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(
-            _glyphs[piece.toLowerCase()]!,
-            style: TextStyle(
-              fontSize: 40,
-              height: 1,
-              color: piece == piece.toUpperCase()
-                  ? Colors.white
-                  : const Color(0xFF111111),
-              shadows: [
-                Shadow(
-                  color: piece == piece.toUpperCase()
-                      ? Colors.black
-                      : Colors.white70,
-                  blurRadius: 2,
-                  offset: const Offset(0, 1),
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Text(
+                glyph,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  height: 1,
+                  foreground: Paint()
+                    ..style = PaintingStyle.stroke
+                    ..strokeWidth = strokeWidth
+                    ..strokeJoin = StrokeJoin.round
+                    ..color = isWhite ? _whiteOutline : _blackOutline,
+                  shadows: const [
+                    Shadow(
+                        color: Color(0x66000000),
+                        blurRadius: 2,
+                        offset: Offset(0, 1)),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              Text(
+                glyph,
+                style: TextStyle(
+                  fontSize: fontSize,
+                  height: 1,
+                  color: isWhite ? _whiteFill : _blackFill,
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _capturedRow(String label, List<String> captured, int materialDiff) {
+  Widget _capturedRow(
+      String name, String kingPiece, List<String> captured, int materialDiff) {
     final sorted = [...captured]..sort((a, b) => (_values[b.toLowerCase()] ?? 0)
         .compareTo(_values[a.toLowerCase()] ?? 0));
     return Row(
       children: [
-        Text(label,
+        _pieceGlyph(kingPiece, fontSize: 16),
+        const SizedBox(width: 2),
+        Text(name,
             style: const TextStyle(
                 color: muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            sorted.map((p) => _glyphs[p.toLowerCase()]).join(),
-            style: const TextStyle(
-                fontSize: 16, height: 1.1, color: Color(0xFFD8E2C4)),
-            overflow: TextOverflow.ellipsis,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (final p in sorted) _pieceGlyph(p, fontSize: 18),
+              ],
+            ),
           ),
         ),
         if (materialDiff != 0)
@@ -348,7 +377,8 @@ class _ChessBoardState extends State<_ChessBoard>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _capturedRow(
-          '${topSeat == 0 ? '♔' : '♚'} ${seatName(topSeat)}',
+          seatName(topSeat),
+          topSeat == 0 ? 'K' : 'k',
           topSeat == 0 ? capturedByWhite : capturedByBlack,
           topSeat == 0 ? whiteDiff : -whiteDiff,
         ),
@@ -382,9 +412,7 @@ class _ChessBoardState extends State<_ChessBoard>
                         (lastMove['from'] == square ||
                             lastMove['to'] == square);
                     final isChecked = square == checkedKing;
-                    final base = light
-                        ? const Color(0xFFB9C98A) // lime-tinted light square
-                        : const Color(0xFF3A4A22); // deep olive dark square
+                    final base = light ? _lightSquare : _darkSquare;
                     return GestureDetector(
                       onTap: () =>
                           _tapSquare(square, pieces, legal, myTurn, iAmWhite),
@@ -410,8 +438,8 @@ class _ChessBoardState extends State<_ChessBoard>
                                         fontSize: 9,
                                         fontWeight: FontWeight.w700,
                                         color: light
-                                            ? const Color(0xFF3A4A22)
-                                            : const Color(0xFFB9C98A))),
+                                            ? _darkSquare
+                                            : _lightSquare)),
                               ),
                             if (i ~/ 8 == 7)
                               Positioned(
@@ -422,8 +450,8 @@ class _ChessBoardState extends State<_ChessBoard>
                                         fontSize: 9,
                                         fontWeight: FontWeight.w700,
                                         color: light
-                                            ? const Color(0xFF3A4A22)
-                                            : const Color(0xFFB9C98A))),
+                                            ? _darkSquare
+                                            : _lightSquare)),
                               ),
                             if (isDest && piece == null)
                               Center(
@@ -523,7 +551,8 @@ class _ChessBoardState extends State<_ChessBoard>
         ),
         const SizedBox(height: 4),
         _capturedRow(
-          '${bottomSeat == 0 ? '♔' : '♚'} ${seatName(bottomSeat)}',
+          seatName(bottomSeat),
+          bottomSeat == 0 ? 'K' : 'k',
           bottomSeat == 0 ? capturedByWhite : capturedByBlack,
           bottomSeat == 0 ? whiteDiff : -whiteDiff,
         ),
