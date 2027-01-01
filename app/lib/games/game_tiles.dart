@@ -34,7 +34,7 @@ class GameTile extends StatelessWidget {
             child: Stack(
               fit: StackFit.expand,
               children: [
-                CustomPaint(painter: _painterFor(game.id)),
+                CustomPaint(painter: gameTilePainter(game.id)),
                 // Soft dark gradient so the name stays readable over art.
                 const DecoratedBox(
                   decoration: BoxDecoration(
@@ -90,7 +90,9 @@ class GameTile extends StatelessWidget {
   }
 }
 
-CustomPainter _painterFor(String gameId) => switch (gameId) {
+/// The vector artwork painter for a game — reused by the waiting-room
+/// centre stage so the lobby art matches the home tile exactly.
+CustomPainter gameTilePainter(String gameId) => switch (gameId) {
       'chess' => const _ChessTilePainter(),
       'ludo' => const _LudoTilePainter(),
       'snakes-and-ladders' => const _SnakesTilePainter(),

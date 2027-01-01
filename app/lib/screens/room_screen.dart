@@ -1,9 +1,11 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../games/game_tiles.dart';
 import '../games/renderers.dart';
 import '../models.dart';
 import '../theme.dart';
@@ -110,109 +112,98 @@ class _RoomScreenState extends State<RoomScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _header(state, room),
-          _playerChips(room),
+          // Waiting lobby has its own big seat circles; chips would repeat.
+          if (!room.isWaiting) _playerChips(room),
           if (!state.wsConnected) _reconnectBanner(),
           Expanded(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                // Board as large as the space allows: width-driven on
-                // phones, height-capped on wide screens so it never
-                // overflows (renderer chrome like captured rows/status
-                // needs roughly 100px beyond the square board itself).
-                final maxBoardWidth = math
-                    .min(constraints.maxWidth - 16,
-                        math.max(280.0, constraints.maxHeight - 100))
-                    .clamp(0.0, 680.0);
-                return SingleChildScrollView(
-                  child: ConstrainedBox(
-                    constraints:
-                        BoxConstraints(minHeight: constraints.maxHeight),
-                    child: Center(
-                      child: SizedBox(
-                        width: maxBoardWidth,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            if (room.isWaiting) ...[
-                              Text('⏳ ${room.seats.length}/${room.maxPlayers}',
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                      color: orange,
-                                      fontSize: 17,
-                                      fontWeight: FontWeight.w900)),
-                              const SizedBox(height: 8),
-                              if (iAmHost)
-                                FilledButton(
-                                  onPressed:
-                                      room.seats.length >= room.minPlayers
-                                          ? state.startGame
-                                          : null,
-                                  child: const Text('▶ Start'),
-                                )
-                              else
-                                const Text('⏳',
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(fontSize: 22)),
-                              const SizedBox(height: 10),
-                            ],
-                            if (room.isFinished)
-                              Card(
-                                margin: const EdgeInsets.only(bottom: 10),
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                      horizontal: 14, vertical: 10),
-                                  child: Row(children: [
-                                    Expanded(
-                                      child: Text(
-                                        winnerSeat == null
-                                            ? ((room.state?['winners'] as List?)
-                                                        ?.isNotEmpty ==
-                                                    true
-                                                ? '🎉🏆 Joint winners!'
-                                                : '🤝 It\'s a draw!')
-                                            : winnerSeat.id == me.id
-                                                ? '🎉🏆 You win! +100 ⭐'
-                                                : '🏆 ${winnerSeat.displayName} wins',
-                                        style: const TextStyle(
-                                            fontSize: 17,
-                                            fontWeight: FontWeight.w900,
-                                            color: lime),
+            child: room.isWaiting
+                ? _WaitingLobby(
+                    room: room,
+                    meId: me.id,
+                    iAmHost: iAmHost,
+                    onStart: state.startGame,
+                  )
+                : LayoutBuilder(
+                    builder: (context, constraints) {
+                      // Board as large as the space allows: width-driven on
+                      // phones, height-capped on wide screens so it never
+                      // overflows (renderer chrome like captured rows/status
+                      // needs roughly 100px beyond the square board itself).
+                      final maxBoardWidth = math
+                          .min(constraints.maxWidth - 16,
+                              math.max(280.0, constraints.maxHeight - 100))
+                          .clamp(0.0, 680.0);
+                      return SingleChildScrollView(
+                        child: ConstrainedBox(
+                          constraints:
+                              BoxConstraints(minHeight: constraints.maxHeight),
+                          child: Center(
+                            child: SizedBox(
+                              width: maxBoardWidth,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  if (room.isFinished)
+                                    Card(
+                                      margin: const EdgeInsets.only(bottom: 10),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 14, vertical: 10),
+                                        child: Row(children: [
+                                          Expanded(
+                                            child: Text(
+                                              winnerSeat == null
+                                                  ? ((room.state?['winners']
+                                                                  as List?)
+                                                              ?.isNotEmpty ==
+                                                          true
+                                                      ? '🎉🏆 Joint winners!'
+                                                      : '🤝 It\'s a draw!')
+                                                  : winnerSeat.id == me.id
+                                                      ? '🎉🏆 You win! +100 ⭐'
+                                                      : '🏆 ${winnerSeat.displayName} wins',
+                                              style: const TextStyle(
+                                                  fontSize: 17,
+                                                  fontWeight: FontWeight.w900,
+                                                  color: lime),
+                                            ),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () {
+                                              state.leaveRoom();
+                                              widget.onLeave();
+                                            },
+                                            child: const Text('🏠 Lobby'),
+                                          ),
+                                        ]),
                                       ),
                                     ),
-                                    FilledButton(
-                                      onPressed: () {
-                                        state.leaveRoom();
-                                        widget.onLeave();
-                                      },
-                                      child: const Text('🏠 Lobby'),
-                                    ),
-                                  ]),
-                                ),
+                                  if (room.state != null) ...[
+                                    if (room.lastEvent.isNotEmpty)
+                                      Padding(
+                                        padding:
+                                            const EdgeInsets.only(bottom: 6),
+                                        child: Text(room.lastEvent,
+                                            textAlign: TextAlign.center,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                                color: lime,
+                                                fontSize: 13,
+                                                fontWeight: FontWeight.w700)),
+                                      ),
+                                    renderer(
+                                        context, room, me.id, state.sendMove),
+                                  ],
+                                ],
                               ),
-                            if (room.state != null) ...[
-                              if (room.lastEvent.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(bottom: 6),
-                                  child: Text(room.lastEvent,
-                                      textAlign: TextAlign.center,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          color: lime,
-                                          fontSize: 13,
-                                          fontWeight: FontWeight.w700)),
-                                ),
-                              renderer(context, room, me.id, state.sendMove),
-                            ],
-                          ],
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
-                );
-              },
-            ),
           ),
           _chatBar(context, state, me),
         ],
@@ -220,50 +211,65 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
-  /// One slim row: game name, room-code chip, Leave.
+  /// One slim row: game name, room-code pill, Leave. Code pill and Leave
+  /// share one fixed height and centre line so they sit flush together.
   Widget _header(AppState state, Room room) {
+    final accent = gameAccent(room.gameId);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 8, 2),
-      child: Row(children: [
-        Flexible(
-          child: Text(room.gameName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                  fontSize: 17,
-                  fontWeight: FontWeight.w900,
-                  color: gameAccent(room.gameId))),
-        ),
-        const SizedBox(width: 8),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-          decoration: BoxDecoration(
-            color: gameAccent(room.gameId).withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(999),
+      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      child: SizedBox(
+        height: 44,
+        child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
+          Flexible(
+            child: Text(room.gameName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w900,
+                    color: accent,
+                    height: 1)),
           ),
-          child: Text(room.code,
-              style: TextStyle(
-                  color: gameAccent(room.gameId),
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 2,
-                  fontSize: 12.5)),
-        ),
-        const Spacer(),
-        OutlinedButton(
-          onPressed: () {
-            state.leaveRoom();
-            widget.onLeave();
-          },
-          style: OutlinedButton.styleFrom(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-            minimumSize: const Size(0, 32),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            textStyle:
-                const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+          const SizedBox(width: 8),
+          Container(
+            height: 36,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: accent.withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(room.code,
+                style: TextStyle(
+                    color: accent,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 2,
+                    fontSize: 12.5,
+                    height: 1)),
           ),
-          child: const Text('← Leave'),
-        ),
-      ]),
+          const Spacer(),
+          OutlinedButton.icon(
+            onPressed: () {
+              state.leaveRoom();
+              widget.onLeave();
+            },
+            icon: const Icon(Icons.arrow_back_rounded, size: 16),
+            label: const Text('Leave'),
+            style: OutlinedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              minimumSize: const Size(0, 36),
+              maximumSize: const Size(double.infinity, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              alignment: Alignment.center,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(999)),
+              textStyle: const TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w700, height: 1),
+            ),
+          ),
+        ]),
+      ),
     );
   }
 
@@ -514,4 +520,430 @@ class _RoomScreenState extends State<RoomScreen> {
     state.sendChat(chatInput.text);
     chatInput.clear();
   }
+}
+
+/// Playful waiting lobby: the game's vector art centre stage, big seat
+/// circles (filled = player, dashed pulsing = empty), a big tappable room
+/// code to copy/share, and a round Start button for the host once enough
+/// players are seated. Minimal text — the screen's one job is getting
+/// friends in.
+class _WaitingLobby extends StatefulWidget {
+  final Room room;
+  final String meId;
+  final bool iAmHost;
+  final VoidCallback onStart;
+  const _WaitingLobby({
+    required this.room,
+    required this.meId,
+    required this.iAmHost,
+    required this.onStart,
+  });
+
+  @override
+  State<_WaitingLobby> createState() => _WaitingLobbyState();
+}
+
+class _WaitingLobbyState extends State<_WaitingLobby>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _pulse;
+  bool _copied = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _pulse = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 1600))
+      ..repeat();
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    super.dispose();
+  }
+
+  Future<void> _copyCode() async {
+    await Clipboard.setData(ClipboardData(text: widget.room.code));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    Future.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final room = widget.room;
+    final accent = gameAccent(room.gameId);
+    return PlayfulBackground(
+      accent: accent,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final artSize =
+              math.min(constraints.maxWidth * 0.58, 230.0).clamp(150.0, 230.0);
+          return SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    _artBlob(room, accent, artSize),
+                    const SizedBox(height: 22),
+                    _seats(room, accent),
+                    const SizedBox(height: 24),
+                    _codePill(room, accent),
+                    const SizedBox(height: 26),
+                    _startArea(room, accent),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  /// Game artwork in a rounded blob with accent glow, gently floating.
+  Widget _artBlob(Room room, Color accent, double size) {
+    return AnimatedBuilder(
+      animation: _pulse,
+      builder: (context, child) {
+        final float = math.sin(_pulse.value * math.pi * 2) * 4;
+        return Transform.translate(offset: Offset(0, float), child: child);
+      },
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(40),
+          border: Border.all(color: accent.withValues(alpha: 0.65), width: 2.5),
+          boxShadow: [
+            BoxShadow(
+                color: accent.withValues(alpha: 0.35),
+                blurRadius: 42,
+                spreadRadius: 2),
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(38),
+          child: Stack(fit: StackFit.expand, children: [
+            CustomPaint(painter: gameTilePainter(room.gameId)),
+            const DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0.62, 1.0],
+                  colors: [Colors.transparent, Color(0xB3000000)],
+                ),
+              ),
+            ),
+            Positioned(
+              right: 14,
+              bottom: 11,
+              child: Text(room.gameName,
+                  style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.white,
+                      shadows: [Shadow(color: Colors.black, blurRadius: 6)])),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  /// Capacity slots as big circles: seated players filled, empty seats
+  /// dashed and pulsing. Wraps for 8-player Punchline.
+  Widget _seats(Room room, Color accent) {
+    final capacity = math.max(room.maxPlayers, room.seats.length);
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 14,
+      runSpacing: 14,
+      children: [
+        for (var i = 0; i < capacity; i++)
+          if (i < room.seats.length)
+            _filledSeat(room, room.seats[i], accent)
+          else
+            _emptySeat(accent, i),
+      ],
+    );
+  }
+
+  Widget _filledSeat(Room room, Seat seat, Color accent) {
+    final isHost = seat.id == room.hostId;
+    final isMe = seat.id == widget.meId;
+    return Semantics(
+      explicitChildNodes: true,
+      button: !seat.bot,
+      label: '${seat.displayName}${isHost ? ', host' : ''}'
+          '${isMe ? ', you' : ''}',
+      child: PressableScale(
+        onTap: seat.bot ? null : () => openProfile(context, seat.id),
+        child: SizedBox(
+          width: 74,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Stack(clipBehavior: Clip.none, children: [
+              Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: [
+                    BoxShadow(
+                        color: accent.withValues(alpha: isMe ? 0.55 : 0.25),
+                        blurRadius: 18),
+                  ],
+                ),
+                child: avatar(seat.displayName, seat.avatarColor, radius: 30),
+              ),
+              if (isHost)
+                Positioned(
+                  top: -9,
+                  right: -6,
+                  child: Transform.rotate(
+                    angle: 0.35,
+                    child: const Text('👑', style: TextStyle(fontSize: 20)),
+                  ),
+                ),
+              Positioned(
+                bottom: 2,
+                right: 2,
+                child: Container(
+                  width: 13,
+                  height: 13,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: seat.online ? lime : Colors.grey,
+                    border: Border.all(color: Colors.black, width: 2.5),
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 6),
+            Text(
+              seat.bot ? '🤖 ${seat.displayName}' : seat.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w800,
+                  color: isMe ? accent : null),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _emptySeat(Color accent, int index) {
+    return Semantics(
+      explicitChildNodes: true,
+      label: 'Empty seat',
+      child: SizedBox(
+        width: 74,
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          AnimatedBuilder(
+            animation: _pulse,
+            builder: (context, child) {
+              // Each empty seat pulses slightly out of phase.
+              final t = math.sin((_pulse.value + index * 0.13) * math.pi * 2);
+              return Transform.scale(scale: 1 + t * 0.045, child: child);
+            },
+            child: SizedBox(
+              width: 64,
+              height: 64,
+              child: CustomPaint(
+                painter: _DashedCirclePainter(accent.withValues(alpha: 0.55)),
+                child: Icon(Icons.add,
+                    size: 26, color: accent.withValues(alpha: 0.8)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text('···',
+              style: TextStyle(
+                  fontSize: 12.5, fontWeight: FontWeight.w800, color: muted)),
+        ]),
+      ),
+    );
+  }
+
+  /// The room code, big — tap to copy. The waiting screen's main job.
+  Widget _codePill(Room room, Color accent) {
+    return Semantics(
+      explicitChildNodes: true,
+      button: true,
+      label: 'Copy room code ${room.code}',
+      child: PressableScale(
+        onTap: _copyCode,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(26, 13, 18, 13),
+          decoration: BoxDecoration(
+            color: accent.withValues(alpha: 0.14),
+            borderRadius: BorderRadius.circular(999),
+            border:
+                Border.all(color: accent.withValues(alpha: 0.5), width: 1.6),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Text(room.code,
+                style: TextStyle(
+                    fontSize: 30,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 6,
+                    color: accent)),
+            const SizedBox(width: 12),
+            AnimatedSwitcher(
+              duration: const Duration(milliseconds: 200),
+              child: Icon(
+                _copied ? Icons.check_circle : Icons.copy_rounded,
+                key: ValueKey(_copied),
+                size: 24,
+                color: _copied ? lime : accent,
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _startArea(Room room, Color accent) {
+    final seated = room.seats.length;
+    final enough = seated >= room.minPlayers;
+    if (!widget.iAmHost) {
+      // Guests: bouncing dots, no disabled belt.
+      return Semantics(
+        explicitChildNodes: true,
+        label: 'Waiting for host to start',
+        child: AnimatedBuilder(
+          animation: _pulse,
+          builder: (context, _) => Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (var i = 0; i < 3; i++) ...[
+                if (i > 0) const SizedBox(width: 9),
+                Transform.translate(
+                  offset: Offset(
+                      0,
+                      -math.max(
+                              0.0,
+                              math.sin(
+                                  (_pulse.value - i * 0.16) * math.pi * 2)) *
+                          9),
+                  child: Container(
+                    width: 13,
+                    height: 13,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle, color: candy[i * 2]),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      );
+    }
+    if (!enough) {
+      // Host, still short: show the gap as person dots, not a sentence.
+      final needed = room.minPlayers - seated;
+      return Semantics(
+        explicitChildNodes: true,
+        label: 'Waiting for $needed more '
+            '${needed == 1 ? 'player' : 'players'}',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+          decoration: BoxDecoration(
+            color: panel2,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.play_arrow_rounded,
+                size: 26, color: muted.withValues(alpha: 0.6)),
+            const SizedBox(width: 12),
+            for (var i = 0; i < room.minPlayers; i++) ...[
+              if (i > 0) const SizedBox(width: 7),
+              Icon(
+                i < seated ? Icons.person : Icons.person_outline,
+                size: 22,
+                color: i < seated ? accent : muted.withValues(alpha: 0.55),
+              ),
+            ],
+          ]),
+        ),
+      );
+    }
+    // Host + enough players: big round Start with a soft pulse glow.
+    return Semantics(
+      explicitChildNodes: true,
+      button: true,
+      label: 'Start game',
+      child: AnimatedBuilder(
+        animation: _pulse,
+        builder: (context, child) {
+          final glow = 0.35 + 0.2 * math.sin(_pulse.value * math.pi * 2);
+          return Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: [
+                BoxShadow(
+                    color: lime.withValues(alpha: glow),
+                    blurRadius: 30,
+                    spreadRadius: 1),
+              ],
+            ),
+            child: child,
+          );
+        },
+        child: PressableScale(
+          onTap: widget.onStart,
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(30, 16, 36, 16),
+            decoration: BoxDecoration(
+              color: lime,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: const Row(mainAxisSize: MainAxisSize.min, children: [
+              Icon(Icons.play_arrow_rounded, size: 30, color: Colors.black),
+              SizedBox(width: 8),
+              Text('Start',
+                  style: TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w900,
+                      color: Colors.black)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dashed circle outline for empty seats.
+class _DashedCirclePainter extends CustomPainter {
+  final Color color;
+  const _DashedCirclePainter(this.color);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round;
+    final rect = Offset.zero & size;
+    const dashes = 14;
+    for (var i = 0; i < dashes; i++) {
+      final start = (i / dashes) * math.pi * 2;
+      canvas.drawArc(
+          rect.deflate(2), start, math.pi * 2 / dashes * 0.55, false, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_DashedCirclePainter old) => old.color != color;
 }
