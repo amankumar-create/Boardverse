@@ -275,52 +275,25 @@ class _GameSheetState extends State<_GameSheet> {
                       fontSize: 24, fontWeight: FontWeight.w900)),
             ]),
             const SizedBox(height: 20),
-            const Row(children: [
-              Icon(Icons.people, color: sky, size: 19),
-              SizedBox(width: 6),
-              Text('Players',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-            ]),
+            const _SheetHeading('Players'),
             const SizedBox(height: 8),
-            Row(
-              children: [
-                for (final n in sizes) ...[
-                  Expanded(
-                    child: _SizeOption(
-                      label: '$n',
-                      sublabel: '👤' * (n > 4 ? 4 : n) + (n > 4 ? '+' : ''),
-                      selected: roomSize == n,
-                      onTap: () => setState(() => roomSize = n),
-                    ),
-                  ),
-                  if (n != sizes.last) const SizedBox(width: 10),
-                ],
-              ],
+            _NumberRow(
+              values: sizes,
+              selected: roomSize,
+              accent: gameAccent(game.id),
+              semanticsLabel: (n) => '$n players',
+              onTap: (n) => setState(() => roomSize = n),
             ),
             if (game.id == 'punchline') ...[
               const SizedBox(height: 18),
-              const Row(children: [
-                Icon(Icons.replay, color: pink, size: 19),
-                SizedBox(width: 6),
-                Text('Rounds',
-                    style:
-                        TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-              ]),
+              const _SheetHeading('Rounds'),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (final n in [3, 5, 7]) ...[
-                    Expanded(
-                      child: _SizeOption(
-                        label: '$n',
-                        sublabel: n == 5 ? '⭐' : '🔁',
-                        selected: rounds == n,
-                        onTap: () => setState(() => rounds = n),
-                      ),
-                    ),
-                    if (n != 7) const SizedBox(width: 10),
-                  ],
-                ],
+              _NumberRow(
+                values: const [3, 5, 7],
+                selected: rounds,
+                accent: gameAccent(game.id),
+                semanticsLabel: (n) => '$n rounds',
+                onTap: (n) => setState(() => rounds = n),
               ),
             ],
             const SizedBox(height: 22),
@@ -387,43 +360,97 @@ class _GameSheetState extends State<_GameSheet> {
   }
 }
 
-class _SizeOption extends StatelessWidget {
-  final String label;
-  final String sublabel;
-  final bool selected;
-  final VoidCallback onTap;
-  const _SizeOption({
-    required this.label,
-    required this.sublabel,
+/// Plain-text section heading, flush left — same alignment for every
+/// selector in the sheet.
+class _SheetHeading extends StatelessWidget {
+  final String text;
+  const _SheetHeading(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Text(text,
+          style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+    );
+  }
+}
+
+/// Row of equal-size number chips: number alone, centred, same height
+/// and gaps for every value.
+class _NumberRow extends StatelessWidget {
+  final List<int> values;
+  final int selected;
+  final Color accent;
+  final String Function(int) semanticsLabel;
+  final ValueChanged<int> onTap;
+  const _NumberRow({
+    required this.values,
     required this.selected,
+    required this.accent,
+    required this.semanticsLabel,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? sky : panel2,
-      borderRadius: BorderRadius.circular(20),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 10),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
+    return Row(
+      children: [
+        for (var i = 0; i < values.length; i++) ...[
+          if (i > 0) const SizedBox(width: 10),
+          Expanded(
+            child: _NumberChip(
+              value: values[i],
+              selected: selected == values[i],
+              accent: accent,
+              semanticsLabel: semanticsLabel(values[i]),
+              onTap: () => onTap(values[i]),
+            ),
           ),
-          child: Column(children: [
-            Text(label,
-                style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w900,
-                    color: selected ? Colors.black : Colors.white)),
-            Text(sublabel,
-                style: TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: selected ? Colors.black54 : muted)),
-          ]),
+        ],
+      ],
+    );
+  }
+}
+
+class _NumberChip extends StatelessWidget {
+  final int value;
+  final bool selected;
+  final Color accent;
+  final String semanticsLabel;
+  final VoidCallback onTap;
+  const _NumberChip({
+    required this.value,
+    required this.selected,
+    required this.accent,
+    required this.semanticsLabel,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: semanticsLabel,
+      child: Material(
+        color: selected ? accent : panel2,
+        borderRadius: BorderRadius.circular(20),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: SizedBox(
+            height: 56,
+            child: Center(
+              child: ExcludeSemantics(
+                child: Text('$value',
+                    style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w900,
+                        color: selected ? Colors.black : Colors.white)),
+              ),
+            ),
+          ),
         ),
       ),
     );

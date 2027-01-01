@@ -113,6 +113,54 @@ void main() {
     expect(find.text('Players'), findsNothing); // sheet dismissed
   });
 
+  testWidgets('Punchline sheet: number-only chips, aligned headings',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final state = _state();
+    state.games = [_game('punchline', 'Punchline', 3, 8)];
+    await tester.pumpWidget(_app(state));
+    await tester.pump();
+
+    await tester.tap(find.text('Punchline'));
+    await tester.pumpAndSettle();
+
+    // Plain headings, flush left at the same x.
+    final playersRect = tester.getRect(find.text('Players'));
+    final roundsRect = tester.getRect(find.text('Rounds'));
+    expect(playersRect.left, roundsRect.left);
+    expect(find.byIcon(Icons.people), findsNothing);
+    expect(find.byIcon(Icons.replay), findsNothing);
+
+    // Numbers alone — no head/star/repeat emoji sublabels.
+    for (final emoji in ['👤', '👤👤👤', '👤👤👤👤+', '⭐', '🔁']) {
+      expect(find.text(emoji), findsNothing, reason: emoji);
+    }
+    expect(find.bySemanticsLabel('3 players'), findsOneWidget);
+    expect(find.bySemanticsLabel('5 rounds'), findsOneWidget);
+
+    // Player chips 3..8: one row, same centre line.
+    final chipRects = [
+      for (final n in [3, 4, 5, 6, 7, 8])
+        tester.getRect(find.bySemanticsLabel('$n players')),
+    ];
+    final first = chipRects.first;
+    for (final rect in chipRects.skip(1)) {
+      expect(rect.center.dy, first.center.dy);
+    }
+    // Chip containers: semantics nodes for player counts share height.
+    final chipSizes = [
+      for (final n in [3, 4, 5, 6, 7, 8])
+        tester.getSize(find.bySemanticsLabel('$n players')),
+    ];
+    for (final size in chipSizes.skip(1)) {
+      expect(size.width, closeTo(chipSizes.first.width, 0.1));
+      expect(size.height, chipSizes.first.height);
+    }
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('wide layout uses more columns without overflow', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
