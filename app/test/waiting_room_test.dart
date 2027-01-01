@@ -75,9 +75,12 @@ void main() {
     expect(find.bySemanticsLabel('Empty seat'), findsOneWidget);
     expect(find.text('aman69'), findsOneWidget);
 
-    // Host short of players: person dots, no enabled Start, no old belt.
+    // Host short of players: clean muted Start pill (play + Start only,
+    // no person icons/dots), no old belt.
     expect(find.bySemanticsLabel('Waiting for 1 more player'), findsOneWidget);
-    expect(find.text('Start'), findsNothing);
+    expect(find.text('Start'), findsOneWidget);
+    expect(find.byIcon(Icons.person), findsNothing);
+    expect(find.byIcon(Icons.person_outline), findsNothing);
     expect(find.textContaining('⏳'), findsNothing);
 
     // Chat bar still pinned at the bottom.
@@ -143,6 +146,70 @@ void main() {
     expect(find.bySemanticsLabel('Waiting for host to start'), findsOneWidget);
     expect(find.text('Start'), findsNothing);
     expect(find.text('👑'), findsOneWidget); // crown on the host seat
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('waiting lobby content is horizontally centred at 390px',
+      (tester) async {
+    _phone(tester);
+    final state = _waitingState(
+        hostId: '1', minPlayers: 2, maxPlayers: 2, seats: [_me, _friend]);
+    await tester.pumpWidget(_app(state));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    for (final key in [
+      'waiting-art',
+      'waiting-seats',
+      'waiting-code',
+      'waiting-start',
+    ]) {
+      final rect = tester.getRect(find.byKey(ValueKey(key)));
+      expect(rect.center.dx, closeTo(195, 1.0),
+          reason: '$key should be centred at x=195, was ${rect.center.dx}');
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('8-player seats wrap centred; desktop column capped + centred',
+      (tester) async {
+    _phone(tester);
+    final seats = [
+      _me,
+      _friend,
+      {'id': '3', 'displayName': 'Rohan', 'bot': false, 'online': false},
+    ];
+    final state = _waitingState(
+      hostId: '1',
+      minPlayers: 3,
+      maxPlayers: 8,
+      seats: seats,
+      gameId: 'punchline',
+      gameName: 'Punchline',
+    );
+    await tester.pumpWidget(_app(state));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    // Two wrapped rows of seats, block centred on the phone.
+    final seatsRect =
+        tester.getRect(find.byKey(const ValueKey('waiting-seats')));
+    expect(seatsRect.center.dx, closeTo(195, 1.0));
+    // First and last empty seats sit in different rows (wrap happened).
+    final empty = find.bySemanticsLabel('Empty seat');
+    expect(tester.getRect(empty.first).top,
+        lessThan(tester.getRect(empty.last).top));
+
+    // Desktop: content column capped at 640 and centred at x=640.
+    tester.view.physicalSize = const Size(1280, 800);
+    await tester.pump(const Duration(milliseconds: 100));
+    for (final key in ['waiting-art', 'waiting-code', 'waiting-start']) {
+      final rect = tester.getRect(find.byKey(ValueKey(key)));
+      expect(rect.center.dx, closeTo(640, 1.0),
+          reason: '$key should be centred at x=640 on desktop');
+    }
+    final desktopSeats =
+        tester.getRect(find.byKey(const ValueKey('waiting-seats')));
+    expect(desktopSeats.width, lessThanOrEqualTo(600));
+    expect(desktopSeats.center.dx, closeTo(640, 1.0));
     expect(tester.takeException(), isNull);
   });
 

@@ -582,20 +582,46 @@ class _WaitingLobbyState extends State<_WaitingLobby>
               math.min(constraints.maxWidth * 0.58, 230.0).clamp(150.0, 230.0);
           return SingleChildScrollView(
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    _artBlob(room, accent, artSize),
-                    const SizedBox(height: 22),
-                    _seats(room, accent),
-                    const SizedBox(height: 24),
-                    _codePill(room, accent),
-                    const SizedBox(height: 26),
-                    _startArea(room, accent),
-                  ],
+              // minWidth matters: without it the box shrink-wraps to the
+              // widest child (the art blob) and the whole column hugs the
+              // left edge instead of centring in the viewport.
+              constraints: BoxConstraints(
+                minHeight: constraints.maxHeight,
+                minWidth: constraints.maxWidth,
+              ),
+              child: Center(
+                child: ConstrainedBox(
+                  // Cap the column on desktop so seats wrap into a tidy
+                  // centred block instead of one very long row.
+                  constraints: const BoxConstraints(maxWidth: 640),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 10, 20, 18),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        KeyedSubtree(
+                          key: const ValueKey('waiting-art'),
+                          child: _artBlob(room, accent, artSize),
+                        ),
+                        const SizedBox(height: 22),
+                        KeyedSubtree(
+                          key: const ValueKey('waiting-seats'),
+                          child: _seats(room, accent),
+                        ),
+                        const SizedBox(height: 24),
+                        KeyedSubtree(
+                          key: const ValueKey('waiting-code'),
+                          child: _codePill(room, accent),
+                        ),
+                        const SizedBox(height: 26),
+                        KeyedSubtree(
+                          key: const ValueKey('waiting-start'),
+                          child: _startArea(room, accent),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
             ),
@@ -662,6 +688,8 @@ class _WaitingLobbyState extends State<_WaitingLobby>
     final capacity = math.max(room.maxPlayers, room.seats.length);
     return Wrap(
       alignment: WrapAlignment.center,
+      runAlignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
       spacing: 14,
       runSpacing: 14,
       children: [
@@ -848,30 +876,28 @@ class _WaitingLobbyState extends State<_WaitingLobby>
       );
     }
     if (!enough) {
-      // Host, still short: show the gap as person dots, not a sentence.
+      // Host, still short: clean muted Start pill (play + Start only —
+      // the seat circles above already show who's missing).
       final needed = room.minPlayers - seated;
       return Semantics(
         explicitChildNodes: true,
         label: 'Waiting for $needed more '
             '${needed == 1 ? 'player' : 'players'}',
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+          padding: const EdgeInsets.fromLTRB(30, 16, 36, 16),
           decoration: BoxDecoration(
             color: panel2,
             borderRadius: BorderRadius.circular(999),
           ),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.play_arrow_rounded,
-                size: 26, color: muted.withValues(alpha: 0.6)),
-            const SizedBox(width: 12),
-            for (var i = 0; i < room.minPlayers; i++) ...[
-              if (i > 0) const SizedBox(width: 7),
-              Icon(
-                i < seated ? Icons.person : Icons.person_outline,
-                size: 22,
-                color: i < seated ? accent : muted.withValues(alpha: 0.55),
-              ),
-            ],
+                size: 30, color: muted.withValues(alpha: 0.6)),
+            const SizedBox(width: 8),
+            Text('Start',
+                style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w900,
+                    color: muted.withValues(alpha: 0.6))),
           ]),
         ),
       );
