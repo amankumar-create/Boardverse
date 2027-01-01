@@ -123,4 +123,73 @@ void main() {
     expect(moves.length, 1);
     expect(gameRenderers['ludo'], isNotNull);
   });
+
+  testWidgets('stacked movable token tap is not blocked by opponents',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final moves = <Map<String, dynamic>>[];
+    // My token 0 (rel 26, offset 0) and two bot tokens (rel 0, offset 26)
+    // all sit on absolute square 26 = cell (13, 8), shrunk in a stack.
+    final room = Room.fromJson({
+      'code': 'LUDO43',
+      'gameId': 'ludo',
+      'gameName': 'Ludo',
+      'hostId': '1',
+      'status': 'PLAYING',
+      'minPlayers': 2,
+      'maxPlayers': 2,
+      'seats': [
+        {'id': '1', 'displayName': 'aman69', 'bot': false, 'online': true},
+        {'id': 'bot-1', 'displayName': 'BoardBot', 'bot': true, 'online': true},
+      ],
+      'state': {
+        'players': ['1', 'bot-1'],
+        'turn': 0,
+        'finished': false,
+        'winner': null,
+        'lastEvent': 'Rolled 5 — choose a token',
+        'tokens': [
+          [26, -1, -1, -1],
+          [0, 0, -1, -1],
+        ],
+        'startOffsets': [0, 26],
+        'dice': 5,
+        'awaitingMove': true,
+        'movableTokens': [0],
+      },
+    });
+    await tester.pumpWidget(MaterialApp(
+      theme: boardverseTheme(),
+      home: Scaffold(
+        body: Builder(
+          builder: (context) => ludoRenderer(context, room, '1', moves.add),
+        ),
+      ),
+    ));
+    await tester.pump(const Duration(milliseconds: 100));
+
+    final boardTopLeft =
+        tester.getTopLeft(find.byKey(const ValueKey('ludo-board')));
+    final cell = tester.getSize(find.byKey(const ValueKey('ludo-board'))).width / 15;
+
+    // Tap the shared cell's centre: moves my token.
+    await tester.tapAt(boardTopLeft + Offset(13.5 * cell, 8.5 * cell));
+    expect(moves, [
+      {'action': 'move', 'token': 0}
+    ]);
+
+    // Tap offset toward a bot token in the stack: still moves mine.
+    moves.clear();
+    await tester.tapAt(boardTopLeft + Offset(13.69 * cell, 8.31 * cell));
+    expect(moves, [
+      {'action': 'move', 'token': 0}
+    ]);
+
+    // Tap far from any movable token: nothing happens.
+    moves.clear();
+    await tester.tapAt(boardTopLeft + Offset(7.5 * cell, 2.5 * cell));
+    expect(moves, isEmpty);
+  });
 }

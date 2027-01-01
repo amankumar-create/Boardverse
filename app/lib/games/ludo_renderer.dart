@@ -261,49 +261,98 @@ class _LudoBoardState extends State<_LudoBoard>
         LayoutBuilder(builder: (context, constraints) {
           final size = constraints.maxWidth;
           final cell = size / 15;
+
+          // Token entries with their on-board (stack-offset) centres.
+          // Movable tokens sort last so they render on top of any stack.
+          final entries = <({
+            int seat,
+            int token,
+            Offset center,
+            Offset displayCenter,
+            int stackIndex,
+            bool canMove,
+          })>[];
+          for (var s = 0; s < tokens.length; s++) {
+            for (var t = 0; t < tokens[s].length; t++) {
+              final c = centers['$s-$t']!;
+              final group = groups[
+                  '${c.dx.toStringAsFixed(1)},${c.dy.toStringAsFixed(1)}']!;
+              final stackIndex =
+                  group.length > 1 ? group.indexOf('$s-$t') : -1;
+              entries.add((
+                seat: s,
+                token: t,
+                center: c,
+                displayCenter: stackIndex >= 0
+                    ? c + stackOffsets[stackIndex % stackOffsets.length]
+                    : c,
+                stackIndex: stackIndex,
+                canMove: myTurn &&
+                    s == mySeat &&
+                    awaiting &&
+                    movable.contains(t),
+              ));
+            }
+          }
+          entries.sort((a, b) =>
+              (a.canMove ? 1 : 0).compareTo(b.canMove ? 1 : 0));
+
+          // Board-level tap handling: tokens are IgnorePointer, so an
+          // opponent token stacked over mine can never swallow the tap.
+          // A tap within ~1 cell of a movable token moves the nearest one.
+          void onBoardTap(TapUpDetails details) {
+            if (!myTurn || !awaiting) return;
+            final tap = details.localPosition / cell; // in cell units
+            ({int token, double dist})? best;
+            for (final e in entries) {
+              if (!e.canMove) continue;
+              final dist = (tap - e.displayCenter).distance;
+              if (dist <= 1.0 && (best == null || dist < best.dist)) {
+                best = (token: e.token, dist: dist);
+              }
+            }
+            if (best != null) {
+              widget.sendMove({'action': 'move', 'token': best.token});
+            }
+          }
+
           return SizedBox(
             width: size,
             height: size,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                CustomPaint(
-                  size: Size(size, size),
-                  painter: _LudoBoardPainter(
-                      cornerColors: cornerColors,
-                      activeOffsets: activeOffsets),
-                ),
-                AnimatedBuilder(
-                  animation: Listenable.merge([_pulse, _slide]),
-                  builder: (context, _) => Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      for (var s = 0; s < tokens.length; s++)
-                        for (var t = 0; t < tokens[s].length; t++)
+            child: GestureDetector(
+              key: const ValueKey('ludo-board'),
+              behavior: HitTestBehavior.opaque,
+              onTapUp: onBoardTap,
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  CustomPaint(
+                    size: Size(size, size),
+                    painter: _LudoBoardPainter(
+                        cornerColors: cornerColors,
+                        activeOffsets: activeOffsets),
+                  ),
+                  AnimatedBuilder(
+                    animation: Listenable.merge([_pulse, _slide]),
+                    builder: (context, _) => Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        for (final e in entries)
                           _tokenWidget(
-                            seat: s,
-                            token: t,
+                            seat: e.seat,
+                            token: e.token,
                             cell: cell,
                             center: _animatedCenter(
-                                '$s-$t', centers['$s-$t']!),
-                            stackIndex: () {
-                              final c = centers['$s-$t']!;
-                              final group = groups[
-                                  '${c.dx.toStringAsFixed(1)},${c.dy.toStringAsFixed(1)}']!;
-                              return group.length > 1
-                                  ? group.indexOf('$s-$t')
-                                  : -1;
-                            }(),
+                                '${e.seat}-${e.token}', e.center),
+                            stackIndex: e.stackIndex,
                             stackOffset: stackOffsets,
-                            canMove: myTurn &&
-                                s == mySeat &&
-                                awaiting &&
-                                movable.contains(t),
+                            canMove: e.canMove,
                           ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         }),
@@ -362,7 +411,9 @@ class _LudoBoardState extends State<_LudoBoard>
     final c = stacked
         ? center + stackOffset[stackIndex % stackOffset.length]
         : center;
-    final diameter = cell * (stacked ? 0.62 : 0.86);
+    // A movable token in a stack stays larger than its neighbours so it
+    // reads (and glows) on top of opponent tokens sharing the cell.
+    final diameter = cell * (stacked ? (canMove ? 0.76 : 0.62) : 0.86);
     final pulse = canMove ? 1 + 0.16 * Curves.easeInOut.transform(_pulse.value) : 1.0;
     final color = seatColors[seat % seatColors.length];
     return Positioned(
@@ -370,12 +421,10 @@ class _LudoBoardState extends State<_LudoBoard>
       top: c.dy * cell - cell * 0.75,
       width: cell * 1.5,
       height: cell * 1.5,
-      child: GestureDetector(
+      // Taps are handled at board level (see onBoardTap); tokens never
+      // intercept them, so stacked opponent tokens can't block mine.
+      child: IgnorePointer(
         key: ValueKey('ludo-token-$seat-$token'),
-        behavior: HitTestBehavior.opaque,
-        onTap: canMove
-            ? () => widget.sendMove({'action': 'move', 'token': token})
-            : null,
         child: Center(
           child: Transform.scale(
             scale: pulse,
@@ -402,8 +451,9 @@ class _LudoBoardState extends State<_LudoBoard>
                       offset: Offset(0, 1.5)),
                   if (canMove)
                     BoxShadow(
-                        color: lime.withValues(alpha: 0.85),
-                        blurRadius: 10 + 6 * _pulse.value),
+                        color: lime.withValues(alpha: 0.9),
+                        blurRadius: 10 + 6 * _pulse.value,
+                        spreadRadius: stacked ? 2.5 : 1.0),
                 ],
               ),
               child: Center(
