@@ -6,6 +6,33 @@ import '../games/game_tiles.dart';
 import '../models.dart';
 import '../theme.dart';
 
+/// Home tile order (Aman's pick): Uno, Tic-Tac-Toe, Chess, Ludo,
+/// Snakes & Ladders, Connect Four, Punchline. Unknown/future games go
+/// after these, keeping server order among themselves.
+const preferredGameOrder = [
+  'uno',
+  'tic-tac-toe',
+  'chess',
+  'ludo',
+  'snakes-and-ladders',
+  'connect-four',
+  'punchline',
+];
+
+List<GameInfo> orderGames(List<GameInfo> games) {
+  int rank(GameInfo g) {
+    final i = preferredGameOrder.indexOf(g.id);
+    return i >= 0 ? i : preferredGameOrder.length;
+  }
+
+  final indexed = [for (var i = 0; i < games.length; i++) (i, games[i])];
+  indexed.sort((a, b) {
+    final r = rank(a.$2).compareTo(rank(b.$2));
+    return r != 0 ? r : a.$1.compareTo(b.$1); // stable for unknown games
+  });
+  return [for (final e in indexed) e.$2];
+}
+
 /// Home: game tiles only. Joining lives in the Rooms tab (active rooms +
 /// join-by-code pinned at its bottom).
 class LobbyScreen extends StatelessWidget {
@@ -41,6 +68,7 @@ class LobbyScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    final games = orderGames(state.games);
     return RefreshIndicator(
       onRefresh: state.refreshLobby,
       child: LayoutBuilder(
@@ -60,7 +88,7 @@ class LobbyScreen extends StatelessWidget {
                 const SectionHeader(
                     icon: Icons.sports_esports, color: lime, label: 'Play'),
                 const SizedBox(height: 14),
-                if (state.games.isEmpty)
+                if (games.isEmpty)
                   Padding(
                     padding: const EdgeInsets.all(24),
                     child: Center(
@@ -77,10 +105,10 @@ class LobbyScreen extends StatelessWidget {
                       mainAxisSpacing: 12,
                       childAspectRatio: 1,
                     ),
-                    itemCount: state.games.length,
+                    itemCount: games.length,
                     itemBuilder: (_, i) => GameTile(
-                      game: state.games[i],
-                      onTap: () => _openGameSheet(context, state.games[i]),
+                      game: games[i],
+                      onTap: () => _openGameSheet(context, games[i]),
                     ),
                   ),
               ],

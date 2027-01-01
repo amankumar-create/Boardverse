@@ -166,6 +166,52 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  test('preferred tile order, unknown games last in server order', () {
+    final games = [
+      _game('punchline', 'Punchline', 3, 8),
+      _game('connect-four', 'Connect Four', 2, 2),
+      _game('future-b', 'Future B', 2, 2),
+      _game('ludo', 'Ludo', 2, 4),
+      _game('uno', 'Uno', 2, 4),
+      _game('chess', 'Chess', 2, 2),
+      _game('snakes-and-ladders', 'Snakes & Ladders', 2, 4),
+      _game('tic-tac-toe', 'Tic-Tac-Toe', 2, 2),
+      _game('future-a', 'Future A', 2, 2),
+    ];
+    expect(orderGames(games).map((g) => g.id).toList(), [
+      'uno',
+      'tic-tac-toe',
+      'chess',
+      'ludo',
+      'snakes-and-ladders',
+      'connect-four',
+      'punchline',
+      'future-b',
+      'future-a',
+    ]);
+  });
+
+  testWidgets('lobby renders tiles in preferred order', (tester) async {
+    tester.view.physicalSize = const Size(390, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final state = _state();
+    state.games = [
+      _game('punchline', 'Punchline', 3, 8),
+      _game('ludo', 'Ludo', 2, 4),
+      _game('uno', 'Uno', 2, 4),
+      _game('connect-four', 'Connect Four', 2, 2),
+      _game('tic-tac-toe', 'Tic-Tac-Toe', 2, 2),
+      _game('snakes-and-ladders', 'Snakes & Ladders', 2, 4),
+      _game('chess', 'Chess', 2, 2),
+    ];
+    await tester.pumpWidget(_app(state));
+    await tester.pump();
+    final tiles = tester.widgetList<GameTile>(find.byType(GameTile)).toList();
+    expect(tiles.map((t) => t.game.id).toList(), preferredGameOrder);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('wide layout uses more columns without overflow', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
