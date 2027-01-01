@@ -72,8 +72,9 @@ void main() {
     expect(tester.getSize(leaveButton).height, 36);
     expect(tester.getCenter(leaveButton).dy,
         closeTo(tester.getCenter(find.text('ADXQV2')).dy, 0.5));
-    // Right-aligned with the same 12px inset as the left edge.
-    expect(tester.getTopRight(leaveButton).dx, closeTo(390 - 12, 0.5));
+    // Right-aligned with the same 16px inset as the left edge.
+    expect(tester.getTopLeft(find.text('Chess')).dx, closeTo(16, 0.5));
+    expect(tester.getTopRight(leaveButton).dx, closeTo(390 - 16, 0.5));
     expect(find.text('aman69'), findsWidgets);
     expect(find.text('BoardBot'), findsWidgets);
     expect(tester.getTopLeft(find.text('Chess')).dy, lessThan(40));
@@ -103,6 +104,23 @@ void main() {
     expect(find.text('gl hf'), findsNothing);
     expect(find.byType(TextField), findsOneWidget);
   });
+
+  for (final width in [390.0, 430.0]) {
+    testWidgets('header insets symmetric at ${width.toInt()}px',
+        (tester) async {
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(_app(_stateInChessRoom()));
+      await tester.pump();
+      final leaveButton = find.ancestor(
+          of: find.text('Leave'), matching: find.byType(OutlinedButton));
+      final leftInset = tester.getTopLeft(find.text('Chess')).dx;
+      final rightInset = width - tester.getTopRight(leaveButton).dx;
+      expect(leftInset, closeTo(16, 0.5));
+      expect(rightInset, closeTo(leftInset, 0.5));
+    });
+  }
 
   testWidgets('unread badge shows for messages arriving while collapsed',
       (tester) async {

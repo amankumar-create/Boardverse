@@ -215,39 +215,47 @@ class _RoomScreenState extends State<RoomScreen> {
   /// share one fixed height and centre line so they sit flush together.
   Widget _header(AppState state, Room room) {
     final accent = gameAccent(room.gameId);
+    // Explicit full width + symmetric 16px insets: title flush left,
+    // Leave flush right. (Flexible+Spacer previously left a visibly
+    // larger gap on the right on device.)
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
       child: SizedBox(
+        width: double.infinity,
         height: 44,
         child: Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
-          Flexible(
-            child: Text(room.gameName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w900,
-                    color: accent,
-                    height: 1)),
+          Expanded(
+            child: Row(children: [
+              Flexible(
+                child: Text(room.gameName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w900,
+                        color: accent,
+                        height: 1)),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                height: 36,
+                alignment: Alignment.center,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: accent.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(room.code,
+                    style: TextStyle(
+                        color: accent,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 2,
+                        fontSize: 12.5,
+                        height: 1)),
+              ),
+            ]),
           ),
           const SizedBox(width: 8),
-          Container(
-            height: 36,
-            alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: accent.withValues(alpha: 0.16),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Text(room.code,
-                style: TextStyle(
-                    color: accent,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 2,
-                    fontSize: 12.5,
-                    height: 1)),
-          ),
-          const Spacer(),
           OutlinedButton.icon(
             onPressed: () {
               state.leaveRoom();
