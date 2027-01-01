@@ -7,11 +7,11 @@ import '../models.dart';
 import '../theme.dart';
 
 /// Uno renderer — Plato-Ocho-style table composition, original art:
-/// opponents fanned around the top (avatar, name, card count, card backs),
-/// draw + discard piles on a central felt blob with the active colour and
-/// direction, and my hand as an overlapping fan along the bottom. Playable
-/// cards lift and glow; the rest dim. Server state is per-viewer: my hand
-/// is real, opponents are counts only.
+/// opponents fanned around the top (card backs, identity below), draw +
+/// discard piles in open space at the centre (active colour as a glow
+/// under the discard), and my hand as an overlapping fan with my identity
+/// below it. Playable cards lift and glow; the rest dim. Server state is
+/// per-viewer: my hand is real, opponents are counts only.
 Widget unoRenderer(BuildContext context, Room room, String myUserId,
         void Function(Map<String, dynamic> move) sendMove) =>
     _UnoView(room: room, myUserId: myUserId, sendMove: sendMove);
@@ -633,9 +633,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
               _opponentsRow(width),
               _statusSlot(),
               _centreTable(top),
-              const SizedBox(height: 6),
-              _myHeader(),
               _handFan(width),
+              _myIdentity(),
             ],
           ),
           for (var i = 0; i < _flights.length; i++) _flyingCard(i),
@@ -707,8 +706,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       key: _seatKey(seat.id),
       mainAxisSize: MainAxisSize.min,
       children: [
-        // Fanned card backs.
+        // Fanned card backs, identity below them.
         SizedBox(
+          key: ValueKey('uno-opponent-backs-${seat.id}'),
           height: 40,
           child: Stack(
             alignment: Alignment.center,
@@ -854,8 +854,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     );
   }
 
-  /// Desk = draw pile + discard pile only. Active colour is the desk
-  /// tint/glow; no direction/colour buttons. Fixed height.
+  /// Piles in open space — no desk boundary/blob. Active colour is a
+  /// subtle glow under the discard pile. Fixed height, no shift.
   Widget _centreTable(UnoCard? top) {
     final accent = unoColors[activeColor] ?? lime;
     final mustDraw =
@@ -872,19 +872,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     final shownTilt = prevDiscard != null
         ? (((moveSeq - 1) % 5) - 2) * 0.045
         : ((moveSeq % 5) - 2) * 0.045;
-    return Container(
+    return SizedBox(
       key: const ValueKey('uno-desk'),
       height: 116,
-      decoration: BoxDecoration(
-        color: Color.alphaBlend(
-            accent.withValues(alpha: context.pal.light ? 0.16 : 0.20),
-            context.pal.panel),
-        borderRadius: BorderRadius.circular(32),
-        border: Border.all(color: accent.withValues(alpha: 0.55), width: 2),
-        boxShadow: [
-          BoxShadow(color: accent.withValues(alpha: 0.25), blurRadius: 18)
-        ],
-      ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -957,12 +947,18 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                     angle: shownTilt,
                     child: Container(
                       key: const ValueKey('uno-discard-top'),
-                      decoration: const BoxDecoration(boxShadow: [
-                        BoxShadow(
-                            color: Color(0x44000000),
-                            offset: Offset(2, 3),
-                            blurRadius: 5)
-                      ]),
+                      decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          boxShadow: [
+                            BoxShadow(
+                                color: accent.withValues(alpha: 0.55),
+                                blurRadius: 18,
+                                spreadRadius: 2),
+                            const BoxShadow(
+                                color: Color(0x44000000),
+                                offset: Offset(2, 3),
+                                blurRadius: 5)
+                          ]),
                       child: UnoCardFace(
                           key: _discardKey, card: shownTop, width: 58),
                     ),
@@ -975,10 +971,13 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 
   // -------------------------------------------------------------- my hand
 
-  Widget _myHeader() {
+  /// My identity row, below the hand fan (mirrors opponent seats:
+  /// cards first, profile/username underneath). Fixed height.
+  Widget _myIdentity() {
     final me = seatOf(widget.myUserId);
     final count = displayedCount(widget.myUserId);
     return SizedBox(
+        key: const ValueKey('uno-my-identity'),
         height: 38,
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,

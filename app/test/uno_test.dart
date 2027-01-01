@@ -121,6 +121,19 @@ void main() {
     for (final id in ['a', 'b', 'c', 'd']) {
       expect(find.byKey(ValueKey('uno-card-$id')), findsOneWidget);
     }
+    // No desk boundary/blob: piles sit in open space (plain SizedBox).
+    expect(tester.widget(find.byKey(const ValueKey('uno-desk'))),
+        isA<SizedBox>());
+    // Identity below cards, both sides: opponent backs -> name,
+    // my hand -> identity row.
+    expect(
+        tester.getRect(find.byKey(const ValueKey('uno-opponent-backs-2')))
+            .bottom,
+        lessThanOrEqualTo(tester.getRect(find.text('Priya')).top));
+    expect(tester.getRect(find.byKey(const ValueKey('uno-card-b'))).bottom,
+        lessThanOrEqualTo(
+            tester.getRect(find.byKey(const ValueKey('uno-my-identity'))).top));
+    expect(find.text('Aman'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
