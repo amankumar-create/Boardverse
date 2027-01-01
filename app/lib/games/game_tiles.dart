@@ -1,0 +1,517 @@
+import 'package:flutter/material.dart';
+
+import '../models.dart';
+import '../theme.dart';
+
+/// Vector-art lobby tiles, drawn entirely in code (CustomPainter) — no
+/// image assets. Each game gets a bold poster-style illustration on the
+/// black + lime theme; unknown future games fall back to a dice tile so a
+/// new plugin still gets a tile with zero lobby changes.
+class GameTile extends StatelessWidget {
+  final GameInfo game;
+  final VoidCallback onTap;
+  const GameTile({super.key, required this.game, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.black,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        splashColor: lime.withValues(alpha: 0.18),
+        highlightColor: lime.withValues(alpha: 0.08),
+        child: Ink(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: borderColor, width: 1.2),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              CustomPaint(painter: _painterFor(game.id)),
+              // Soft dark gradient so the name stays readable over art.
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: [0.55, 1.0],
+                    colors: [Colors.transparent, Color(0xB3000000)],
+                  ),
+                ),
+              ),
+              Positioned(
+                right: 12,
+                bottom: 10,
+                child: Text(
+                  game.name,
+                  textAlign: TextAlign.right,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: 0.2,
+                    color: Colors.white,
+                    shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 12,
+                bottom: 11,
+                child: Text(
+                  game.minPlayers == game.maxPlayers
+                      ? '${game.minPlayers}P'
+                      : '${game.minPlayers}–${game.maxPlayers}P',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: lime,
+                    shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+CustomPainter _painterFor(String gameId) => switch (gameId) {
+      'chess' => const _ChessTilePainter(),
+      'ludo' => const _LudoTilePainter(),
+      'snakes-and-ladders' => const _SnakesTilePainter(),
+      'connect-four' => const _ConnectFourTilePainter(),
+      'tic-tac-toe' => const _TicTacToeTilePainter(),
+      _ => const _DiceTilePainter(),
+    };
+
+/// Shared helpers in a 0..100 unit space, scaled to the tile.
+abstract class _TilePainter extends CustomPainter {
+  const _TilePainter();
+
+  void paintArt(Canvas canvas, double u); // u = size.width / 100
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final u = size.width / 100;
+    // Backdrop: near-black panel with a faint radial lime glow top-left.
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()..color = const Color(0xFF0B0F04),
+    );
+    canvas.drawCircle(
+      Offset(size.width * 0.22, size.height * 0.16),
+      size.width * 0.75,
+      Paint()
+        ..shader = RadialGradient(colors: [
+          lime.withValues(alpha: 0.16),
+          lime.withValues(alpha: 0),
+        ]).createShader(Rect.fromCircle(
+            center: Offset(size.width * 0.22, size.height * 0.16),
+            radius: size.width * 0.75)),
+    );
+    paintArt(canvas, u);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+
+  Paint fill(Color c) => Paint()..color = c;
+  Paint stroke(Color c, double w) => Paint()
+    ..color = c
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = w
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+
+  void disc(Canvas canvas, Offset center, double r, Color color,
+      {Color? ring}) {
+    canvas.drawCircle(center + Offset(0, r * 0.14), r,
+        fill(Colors.black.withValues(alpha: 0.45)));
+    canvas.drawCircle(center, r, fill(color));
+    canvas.drawCircle(
+        center + Offset(-r * 0.32, -r * 0.36), r * 0.3,
+        fill(Colors.white.withValues(alpha: 0.35)));
+    if (ring != null) {
+      canvas.drawCircle(center, r * 0.68, stroke(ring, r * 0.16));
+    }
+  }
+}
+
+class _ChessTilePainter extends _TilePainter {
+  const _ChessTilePainter();
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    // Perspective-ish checkerboard floor, bottom half.
+    const rows = 4, cols = 8;
+    final boardTop = 52 * u, cellW = 100 * u / cols, cellH = 12.5 * u;
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        final light = (r + c).isEven;
+        canvas.drawRect(
+          Rect.fromLTWH(c * cellW, boardTop + r * cellH, cellW, cellH),
+          fill(light
+              ? const Color(0xFFD8E6A8)
+              : const Color(0xFF3E5216)),
+        );
+      }
+    }
+    // Pawn silhouette behind, knight hero in front.
+    _pawn(canvas, u, cx: 76, base: 60, h: 34, color: const Color(0xFF1A210C));
+    _knight(canvas, u);
+  }
+
+  void _pawn(Canvas canvas, double u,
+      {required double cx,
+      required double base,
+      required double h,
+      required Color color}) {
+    final p = fill(color);
+    canvas.drawCircle(Offset(cx * u, (base - h * 0.82) * u), h * 0.2 * u, p);
+    final body = Path()
+      ..moveTo((cx - h * 0.16) * u, (base - h * 0.62) * u)
+      ..quadraticBezierTo(cx * u, (base - h * 0.72) * u,
+          (cx + h * 0.16) * u, (base - h * 0.62) * u)
+      ..lineTo((cx + h * 0.3) * u, base * u)
+      ..lineTo((cx - h * 0.3) * u, base * u)
+      ..close();
+    canvas.drawPath(body, p);
+  }
+
+  void _knight(Canvas canvas, double u) {
+    // Classic knight profile (facing left), lime with black detail.
+    final k = Path()
+      ..moveTo(30 * u, 88 * u) // base left
+      ..lineTo(30 * u, 78 * u)
+      ..quadraticBezierTo(30 * u, 66 * u, 38 * u, 58 * u) // chest
+      ..lineTo(24 * u, 44 * u) // muzzle underside
+      ..quadraticBezierTo(20 * u, 39 * u, 24 * u, 35 * u) // nose
+      ..lineTo(38 * u, 24 * u) // forehead
+      ..lineTo(40 * u, 13 * u) // ear front
+      ..lineTo(48 * u, 20 * u) // ear notch
+      ..lineTo(54 * u, 12 * u) // mane top
+      ..quadraticBezierTo(66 * u, 30 * u, 64 * u, 52 * u) // mane curve
+      ..quadraticBezierTo(63 * u, 68 * u, 66 * u, 78 * u)
+      ..lineTo(66 * u, 88 * u)
+      ..close();
+    canvas.drawPath(
+        k.shift(Offset(1.6 * u, 2 * u)), fill(Colors.black.withValues(alpha: 0.5)));
+    canvas.drawPath(k, fill(lime));
+    // Mane ridges + eye + nostril.
+    final detail = stroke(const Color(0xFF243300), 2.2 * u);
+    for (var i = 0; i < 3; i++) {
+      final x = (55 + i * 3.4) * u;
+      canvas.drawLine(Offset(x, (24 + i * 4) * u),
+          Offset(x + 3 * u, (44 + i * 5) * u), detail);
+    }
+    canvas.drawCircle(Offset(39 * u, 33 * u), 2.4 * u, fill(Colors.black));
+    canvas.drawCircle(Offset(27 * u, 39 * u), 1.6 * u, fill(Colors.black));
+    // Base plinth.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(25 * u, 86 * u, 46 * u, 6 * u), Radius.circular(3 * u)),
+      fill(const Color(0xFFF4F7EC)),
+    );
+  }
+}
+
+class _LudoTilePainter extends _TilePainter {
+  const _LudoTilePainter();
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    // Cross board: four coloured home yards + centre home triangle.
+    const yard = 34.0;
+    final yards = <(Offset, Color)>[
+      (const Offset(6, 6), seatColors[0]),
+      (const Offset(60, 6), seatColors[1]),
+      (const Offset(6, 60), seatColors[3]),
+      (const Offset(60, 60), seatColors[2]),
+    ];
+    for (final (pos, color) in yards) {
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(pos.dx * u, pos.dy * u, yard * u, yard * u),
+            Radius.circular(7 * u)),
+        fill(color.withValues(alpha: 0.92)),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(
+                (pos.dx + 6) * u, (pos.dy + 6) * u, 22 * u, 22 * u),
+            Radius.circular(5 * u)),
+        fill(const Color(0xFF0B0F04)),
+      );
+      for (final d in const [Offset(11.5, 11.5), Offset(22.5, 11.5),
+          Offset(11.5, 22.5), Offset(22.5, 22.5)]) {
+        canvas.drawCircle(Offset((pos.dx + d.dx) * u, (pos.dy + d.dy) * u),
+            3.4 * u, fill(color));
+        canvas.drawCircle(Offset((pos.dx + d.dx) * u, (pos.dy + d.dy) * u),
+            1.5 * u, fill(Colors.white));
+      }
+    }
+    // Track arms (pale cells) between yards.
+    final cell = fill(const Color(0xFFE8EFD2));
+    for (var i = 0; i < 3; i++) {
+      for (var j = 0; j < 6; j++) {
+        if (i == 1 && j > 0) continue; // coloured home column
+        canvas.drawRect(
+            Rect.fromLTWH((41.5 + i * 6) * u, (4 + j * 6) * u, 5.2 * u, 5.2 * u),
+            cell);
+        canvas.drawRect(
+            Rect.fromLTWH((41.5 + i * 6) * u, (60 + j * 6) * u, 5.2 * u, 5.2 * u),
+            cell);
+        canvas.drawRect(
+            Rect.fromLTWH((4 + j * 6) * u, (41.5 + i * 6) * u, 5.2 * u, 5.2 * u),
+            cell);
+        canvas.drawRect(
+            Rect.fromLTWH((60 + j * 6) * u, (41.5 + i * 6) * u, 5.2 * u, 5.2 * u),
+            cell);
+      }
+    }
+    // Centre: four triangles meeting at home.
+    final centre = Offset(50 * u, 50 * u);
+    final corners = [
+      Offset(41 * u, 41 * u), Offset(59 * u, 41 * u),
+      Offset(59 * u, 59 * u), Offset(41 * u, 59 * u),
+    ];
+    for (var i = 0; i < 4; i++) {
+      canvas.drawPath(
+        Path()
+          ..moveTo(corners[i].dx, corners[i].dy)
+          ..lineTo(corners[(i + 1) % 4].dx, corners[(i + 1) % 4].dy)
+          ..lineTo(centre.dx, centre.dy)
+          ..close(),
+        fill([seatColors[1], seatColors[2], seatColors[3], seatColors[0]][i]),
+      );
+    }
+    // Hero die, tilted, bottom-left over the board.
+    canvas.save();
+    canvas.translate(24 * u, 76 * u);
+    canvas.rotate(-0.28);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset(1.5 * u, 2 * u), width: 30 * u, height: 30 * u),
+          Radius.circular(7 * u)),
+      fill(Colors.black.withValues(alpha: 0.5)),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromCenter(center: Offset.zero, width: 30 * u, height: 30 * u),
+          Radius.circular(7 * u)),
+      fill(Colors.white),
+    );
+    for (final d in const [Offset(-8, -8), Offset(8, -8), Offset(0, 0),
+        Offset(-8, 8), Offset(8, 8)]) {
+      canvas.drawCircle(Offset(d.dx * u, d.dy * u), 3.2 * u,
+          fill(const Color(0xFF141A08)));
+    }
+    canvas.restore();
+  }
+}
+
+class _SnakesTilePainter extends _TilePainter {
+  const _SnakesTilePainter();
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    // Faint 5x5 board grid.
+    for (var r = 0; r < 5; r++) {
+      for (var c = 0; c < 5; c++) {
+        if ((r + c).isEven) {
+          canvas.drawRect(
+            Rect.fromLTWH((6 + c * 17.6) * u, (6 + r * 17.6) * u, 17.6 * u, 17.6 * u),
+            fill(lime.withValues(alpha: 0.07)),
+          );
+        }
+      }
+    }
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(6 * u, 6 * u, 88 * u, 88 * u), Radius.circular(6 * u)),
+      stroke(borderColor, 1.4 * u),
+    );
+    // Ladder, right side, leaning.
+    final rail = stroke(const Color(0xFFFFD23F), 3.4 * u);
+    canvas.drawLine(Offset(66 * u, 90 * u), Offset(82 * u, 18 * u), rail);
+    canvas.drawLine(Offset(80 * u, 90 * u), Offset(96 * u, 18 * u), rail);
+    for (var i = 0; i < 5; i++) {
+      final t = i / 4;
+      canvas.drawLine(
+        Offset((68.5 + 13.5 * t) * u, (80 - 54 * t) * u),
+        Offset((82.5 + 13.5 * t) * u, (80 - 54 * t) * u),
+        stroke(const Color(0xFFFFD23F), 2.6 * u),
+      );
+    }
+    // Snake: fat S-curve body with belly stripes, head top-left.
+    final body = Path()
+      ..moveTo(20 * u, 16 * u)
+      ..cubicTo(52 * u, 8 * u, 58 * u, 30 * u, 38 * u, 42 * u)
+      ..cubicTo(16 * u, 55 * u, 20 * u, 74 * u, 46 * u, 82 * u)
+      ..quadraticBezierTo(60 * u, 86 * u, 66 * u, 80 * u);
+    canvas.drawPath(body.shift(Offset(1.5 * u, 2 * u)),
+        stroke(Colors.black.withValues(alpha: 0.5), 11 * u));
+    canvas.drawPath(body, stroke(const Color(0xFF0E5C33), 11 * u));
+    canvas.drawPath(body, stroke(const Color(0xFF37D67A), 8.4 * u));
+    // Pale belly highlight along the spine.
+    canvas.drawPath(body, stroke(const Color(0xFF9BF0BE), 2.2 * u));
+    // Head.
+    canvas.save();
+    canvas.translate(19 * u, 15 * u);
+    canvas.rotate(-0.5);
+    canvas.drawOval(
+        Rect.fromCenter(center: Offset.zero, width: 20 * u, height: 14 * u),
+        fill(const Color(0xFF37D67A)));
+    canvas.drawCircle(Offset(-3 * u, -3.4 * u), 2.6 * u, fill(Colors.white));
+    canvas.drawCircle(Offset(-3 * u, -3.4 * u), 1.3 * u, fill(Colors.black));
+    // Forked tongue.
+    final tongue = stroke(const Color(0xFFFF4747), 1.8 * u);
+    canvas.drawLine(Offset(-10 * u, 1 * u), Offset(-17 * u, 1 * u), tongue);
+    canvas.drawLine(Offset(-17 * u, 1 * u), Offset(-21 * u, -2.5 * u), tongue);
+    canvas.drawLine(Offset(-17 * u, 1 * u), Offset(-21 * u, 4.5 * u), tongue);
+    canvas.restore();
+    // Tail rattle dot + a token racing up.
+    disc(canvas, Offset(30 * u, 88 * u), 5.5 * u, seatColors[0],
+        ring: Colors.white.withValues(alpha: 0.7));
+  }
+}
+
+class _ConnectFourTilePainter extends _TilePainter {
+  const _ConnectFourTilePainter();
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    // Board frame.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(9 * u, 16 * u, 82 * u, 72 * u), Radius.circular(8 * u)),
+      fill(Colors.black.withValues(alpha: 0.5)),
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+          Rect.fromLTWH(7 * u, 13 * u, 82 * u, 72 * u), Radius.circular(8 * u)),
+      fill(const Color(0xFF1D2B5C)),
+    );
+    // 7x6 holes; a lime diagonal four wins, reds scattered.
+    const cols = 7, rows = 6;
+    final limeCells = {(1, 4), (2, 3), (3, 2), (4, 1)}; // (col,row) diagonal
+    final redCells = {(1, 5), (2, 5), (2, 4), (3, 5), (3, 4), (3, 3), (4, 5), (5, 5)};
+    final limeExtra = {(4, 4), (4, 3), (4, 2), (5, 4), (0, 5), (6, 5)};
+    for (var c = 0; c < cols; c++) {
+      for (var r = 0; r < rows; r++) {
+        final center = Offset((16.5 + c * 11) * u, (22.5 + r * 11) * u);
+        canvas.drawCircle(center, 4.6 * u, fill(const Color(0xFF0B0F04)));
+        if (limeCells.contains((c, r)) || limeExtra.contains((c, r))) {
+          disc(canvas, center, 4.6 * u, lime,
+              ring: const Color(0xFF5E8F00));
+        } else if (redCells.contains((c, r))) {
+          disc(canvas, center, 4.6 * u, const Color(0xFFFF4747),
+              ring: const Color(0xFF9E1B1B));
+        }
+      }
+    }
+    // Winning diagonal glow line.
+    canvas.drawLine(Offset(27.5 * u, 66.5 * u), Offset(60.5 * u, 33.5 * u),
+        stroke(Colors.white.withValues(alpha: 0.85), 1.6 * u));
+    // Disc dropping in from the top.
+    disc(canvas, Offset(60.5 * u, 8 * u), 5.4 * u, lime,
+        ring: const Color(0xFF5E8F00));
+    canvas.drawLine(Offset(60.5 * u, 15 * u), Offset(60.5 * u, 19 * u),
+        stroke(lime.withValues(alpha: 0.6), 2 * u));
+  }
+}
+
+class _TicTacToeTilePainter extends _TilePainter {
+  const _TicTacToeTilePainter();
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    // Grid, slightly hand-drawn feel via round caps.
+    final grid = stroke(const Color(0xFF3A471F), 4.5 * u);
+    for (final x in [37.0, 63.0]) {
+      canvas.drawLine(Offset(x * u, 12 * u), Offset(x * u, 88 * u), grid);
+      canvas.drawLine(Offset(12 * u, x * u), Offset(88 * u, x * u), grid);
+    }
+    void xMark(double cx, double cy, Color color, double s) {
+      final p = stroke(color, 6.5 * u);
+      canvas.drawLine(Offset((cx - s) * u, (cy - s) * u),
+          Offset((cx + s) * u, (cy + s) * u), p);
+      canvas.drawLine(Offset((cx + s) * u, (cy - s) * u),
+          Offset((cx - s) * u, (cy + s) * u), p);
+    }
+
+    void oMark(double cx, double cy, Color color, double r) {
+      canvas.drawCircle(Offset(cx * u, cy * u), r * u, stroke(color, 6.5 * u));
+    }
+
+    // X wins on the diagonal; O fights back.
+    xMark(24.5, 24.5, lime, 7.5);
+    oMark(50, 24.5, const Color(0xFFFF4747), 8);
+    oMark(75.5, 24.5, const Color(0xFFFF4747), 8);
+    oMark(24.5, 50, const Color(0xFFFF4747), 8);
+    xMark(50, 50, lime, 7.5);
+    xMark(75.5, 75.5, lime, 7.5);
+    oMark(50, 75.5, const Color(0xFFFF4747), 8);
+    // Winning strike.
+    canvas.drawLine(Offset(15 * u, 15 * u), Offset(85 * u, 85 * u),
+        stroke(Colors.white.withValues(alpha: 0.9), 2.4 * u));
+  }
+}
+
+class _DiceTilePainter extends _TilePainter {
+  const _DiceTilePainter();
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    void die(double cx, double cy, double size, double angle, int pips,
+        Color face, Color pip) {
+      canvas.save();
+      canvas.translate(cx * u, cy * u);
+      canvas.rotate(angle);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(
+                center: Offset(1.5 * u, 2.5 * u),
+                width: size * u,
+                height: size * u),
+            Radius.circular(size * 0.22 * u)),
+        fill(Colors.black.withValues(alpha: 0.5)),
+      );
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset.zero, width: size * u, height: size * u),
+            Radius.circular(size * 0.22 * u)),
+        fill(face),
+      );
+      final o = size * 0.27;
+      final spots = switch (pips) {
+        5 => [(-o, -o), (o, -o), (0.0, 0.0), (-o, o), (o, o)],
+        3 => [(-o, -o), (0.0, 0.0), (o, o)],
+        _ => [(0.0, 0.0)],
+      };
+      for (final (x, y) in spots) {
+        canvas.drawCircle(
+            Offset(x * u, y * u), size * 0.1 * u, fill(pip));
+      }
+      canvas.restore();
+    }
+
+    die(38, 42, 46, -0.22, 5, lime, Colors.black);
+    die(68, 66, 38, 0.3, 3, Colors.white, const Color(0xFF141A08));
+    // Sparkle accents.
+    for (final (x, y, s) in [(80.0, 22.0, 5.0), (16.0, 78.0, 4.0)]) {
+      final p = Path()
+        ..moveTo(x * u, (y - s) * u)
+        ..quadraticBezierTo(x * u, y * u, (x + s) * u, y * u)
+        ..quadraticBezierTo(x * u, y * u, x * u, (y + s) * u)
+        ..quadraticBezierTo(x * u, y * u, (x - s) * u, y * u)
+        ..quadraticBezierTo(x * u, y * u, x * u, (y - s) * u);
+      canvas.drawPath(p, fill(lime.withValues(alpha: 0.8)));
+    }
+  }
+}

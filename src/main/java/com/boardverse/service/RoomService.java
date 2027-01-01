@@ -25,15 +25,18 @@ public class RoomService {
         final String code;
         final String gameId;
         final String hostId;
+        /** Seats this room was created for (chosen room size, within plugin min/max). */
+        final int capacity;
         final List<Seat> seats = new CopyOnWriteArrayList<>();
         volatile String status = "WAITING"; // WAITING | PLAYING | FINISHED
         volatile Map<String, Object> state;
         volatile boolean rewarded;
 
-        Room(String code, String gameId, String hostId) {
+        Room(String code, String gameId, String hostId, int capacity) {
             this.code = code;
             this.gameId = gameId;
             this.hostId = hostId;
+            this.capacity = capacity;
         }
     }
 
@@ -58,11 +61,24 @@ public class RoomService {
 
     // ---------- lifecycle ----------
     public synchronized Room createRoom(User host, String gameId, boolean vsBot) {
+        return createRoom(host, gameId, vsBot, 0);
+    }
+
+    /**
+     * @param roomSize total seats chosen by the host; clamped to the game's
+     *                 min/max (0 or absent = minimum). With vsBot, bots fill
+     *                 every seat but the host's and the game starts at once;
+     *                 otherwise the room waits for that many humans (host may
+     *                 still start early once minPlayers are seated).
+     */
+    public synchronized Room createRoom(User host, String gameId, boolean vsBot, int roomSize) {
         GamePlugin plugin = registry.require(gameId);
-        Room room = new Room(newCode(), gameId, String.valueOf(host.getId()));
+        int capacity = Math.max(plugin.minPlayers(),
+                Math.min(plugin.maxPlayers(), roomSize <= 0 ? plugin.minPlayers() : roomSize));
+        Room room = new Room(newCode(), gameId, String.valueOf(host.getId()), capacity);
         room.seats.add(new Seat(String.valueOf(host.getId()), host.getDisplayName(), false));
         if (vsBot) {
-            int bots = Math.max(1, plugin.minPlayers() - 1);
+            int bots = capacity - 1;
             for (int i = 0; i < bots; i++) {
                 room.seats.add(new Seat("bot-" + room.code + "-" + i,
                         bots == 1 ? "BoardBot 🤖" : "BoardBot " + (i + 1) + " 🤖", true));
@@ -81,8 +97,7 @@ public class RoomService {
         if (!"WAITING".equals(room.status)) {
             throw new IllegalArgumentException("Game already started");
         }
-        GamePlugin plugin = registry.require(room.gameId);
-        if (room.seats.size() >= plugin.maxPlayers()) {
+        if (room.seats.size() >= room.capacity) {
             throw new IllegalArgumentException("Room is full");
         }
         room.seats.add(new Seat(uid, user.getDisplayName(), false));
@@ -206,7 +221,7 @@ public class RoomService {
         view.put("hostId", room.hostId);
         view.put("status", room.status);
         view.put("minPlayers", plugin.minPlayers());
-        view.put("maxPlayers", plugin.maxPlayers());
+        view.put("maxPlayers", room.capacity);
         view.put("seats", room.seats.stream().map(s -> Map.of(
                 "id", s.id(), "displayName", s.displayName(), "bot", s.bot(),
                 "online", s.bot() || presence.isOnline(s.id()))).toList());

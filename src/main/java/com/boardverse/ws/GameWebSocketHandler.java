@@ -22,7 +22,7 @@ import java.util.Map;
  * Connect: ws://host/ws?token=&lt;JWT&gt;
  *
  * Client -> server:
- *   {"type":"CREATE_ROOM","gameId":"ludo","vsBot":true}
+ *   {"type":"CREATE_ROOM","gameId":"ludo","vsBot":true,"roomSize":4}
  *   {"type":"JOIN_ROOM","code":"ABC123"}
  *   {"type":"START_GAME","code":"ABC123"}
  *   {"type":"MOVE","code":"ABC123","move":{...game-specific...}}
@@ -85,7 +85,8 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                 case "CREATE_ROOM" -> {
                     var room = rooms.createRoom(user,
                             String.valueOf(msg.get("gameId")),
-                            Boolean.TRUE.equals(msg.get("vsBot")));
+                            Boolean.TRUE.equals(msg.get("vsBot")),
+                            msg.get("roomSize") instanceof Number n ? n.intValue() : 0);
                     presence.send(session, Map.of("type", "ROOM_UPDATE", "room", rooms.roomView(room)));
                 }
                 case "JOIN_ROOM" -> {
