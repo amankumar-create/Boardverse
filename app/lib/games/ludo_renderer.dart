@@ -1,0 +1,650 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../models.dart';
+import '../theme.dart';
+
+/// Classic Ludo cross board (15x15), drawn with [CustomPainter]; tokens are
+/// overlay widgets so they can pulse, be tapped and slide along their path.
+///
+/// Backend encoding (LudoPlugin): token pos -1 = base, 0..50 = main track,
+/// 51..55 = home column, 56 = finished. Absolute track square =
+/// (startOffsets[seat] + pos) % 52. Start offsets: 2P [0, 26] (opposite
+/// corners, red top-left vs yellow bottom-right), 3P [0, 13, 26],
+/// 4P [0, 13, 26, 39] (consecutive corners; yard colours follow seatColors,
+/// so 4P order around the board is red/yellow/blue/green).
+
+/// The 52 main-track cells in play order, (col, row) on the 15x15 grid.
+/// Index = absolute track square. Starts: 0=(1,6) red, 13=(8,1),
+/// 26=(13,8), 39=(6,13). Safe stars at 8, 21, 34, 47 (+ the four starts).
+final List<(int, int)> ludoTrackCells = [
+  for (var c = 1; c <= 5; c++) (c, 6), // 0-4   left arm top row ->
+  for (var r = 5; r >= 0; r--) (6, r), // 5-10  top arm left col ^
+  (7, 0), (8, 0), //                     11-12 top row ->
+  for (var r = 1; r <= 5; r++) (8, r), // 13-17 top arm right col v
+  for (var c = 9; c <= 14; c++) (c, 6), // 18-23 right arm top row ->
+  (14, 7), (14, 8), //                    24-25 right column v
+  for (var c = 13; c >= 9; c--) (c, 8), // 26-30 right arm bottom row <-
+  for (var r = 9; r <= 14; r++) (8, r), // 31-36 bottom arm right col v
+  (7, 14), (6, 14), //                    37-38 bottom row <-
+  for (var r = 13; r >= 9; r--) (6, r), // 39-43 bottom arm left col ^
+  for (var c = 5; c >= 0; c--) (c, 8), //  44-49 left arm bottom row <-
+  (0, 7), (0, 6), //                      50-51 left column ^ (50 = red home entry)
+];
+
+const ludoSafeAbsolute = {0, 8, 13, 21, 26, 34, 39, 47};
+const ludoCornerOffsets = [0, 13, 26, 39];
+
+/// Yard top-left (col, row) for a start offset.
+(int, int) ludoYardOrigin(int startOffset) => switch (startOffset) {
+      0 => (0, 0),
+      13 => (9, 0),
+      26 => (9, 9),
+      _ => (0, 9), // 39
+    };
+
+/// Home-column cells for pos 51..55, in order toward the centre.
+List<(int, int)> ludoHomeCells(int startOffset) => switch (startOffset) {
+      0 => [(1, 7), (2, 7), (3, 7), (4, 7), (5, 7)],
+      13 => [(7, 1), (7, 2), (7, 3), (7, 4), (7, 5)],
+      26 => [(13, 7), (12, 7), (11, 7), (10, 7), (9, 7)],
+      _ => [(7, 13), (7, 12), (7, 11), (7, 10), (7, 9)], // 39
+    };
+
+/// Centre of a token in cell units (board is 15x15, cell (c,r) centre is
+/// (c+0.5, r+0.5)). Base tokens sit in their yard slots, finished tokens
+/// cluster inside their centre triangle.
+Offset ludoCellCenter({
+  required int startOffset,
+  required int tokenIndex,
+  required int pos,
+}) {
+  if (pos < 0) {
+    final (ox, oy) = ludoYardOrigin(startOffset);
+    const slots = [Offset(2, 2), Offset(4, 2), Offset(2, 4), Offset(4, 4)];
+    return Offset(ox + slots[tokenIndex % 4].dx, oy + slots[tokenIndex % 4].dy);
+  }
+  if (pos <= 50) {
+    final (c, r) = ludoTrackCells[(startOffset + pos) % 52];
+    return Offset(c + 0.5, r + 0.5);
+  }
+  if (pos <= 55) {
+    final (c, r) = ludoHomeCells(startOffset)[pos - 51];
+    return Offset(c + 0.5, r + 0.5);
+  }
+  // Finished: inside the centre triangle pointing at this player's arm.
+  final base = switch (startOffset) {
+    0 => const Offset(6.72, 7.5),
+    13 => const Offset(7.5, 6.72),
+    26 => const Offset(8.28, 7.5),
+    _ => const Offset(7.5, 8.28),
+  };
+  const jitter = [
+    Offset(-0.16, -0.16),
+    Offset(0.16, -0.16),
+    Offset(-0.16, 0.16),
+    Offset(0.16, 0.16),
+  ];
+  return base + jitter[tokenIndex % 4];
+}
+
+/// Classic corner colour used for an unused yard (dimmed in the painter).
+Color _classicCornerColor(int startOffset) => switch (startOffset) {
+      0 => const Color(0xFFFF4747),
+      13 => const Color(0xFF35C759),
+      26 => const Color(0xFFFFD23F),
+      _ => const Color(0xFF3E8BFF),
+    };
+
+Widget ludoRenderer(BuildContext context, Room room, String myUserId,
+        void Function(Map<String, dynamic> move) sendMove) =>
+    _LudoBoard(room: room, myUserId: myUserId, sendMove: sendMove);
+
+class _LudoBoard extends StatefulWidget {
+  final Room room;
+  final String myUserId;
+  final void Function(Map<String, dynamic> move) sendMove;
+  const _LudoBoard(
+      {required this.room, required this.myUserId, required this.sendMove});
+
+  @override
+  State<_LudoBoard> createState() => _LudoBoardState();
+}
+
+class _LudoBoardState extends State<_LudoBoard>
+    with TickerProviderStateMixin {
+  late final AnimationController _pulse = AnimationController(
+      vsync: this, duration: const Duration(milliseconds: 650))
+    ..repeat(reverse: true);
+  late final AnimationController _slide = AnimationController(vsync: this);
+
+  /// Token key 'seat-token' -> path of cell-unit centres being animated.
+  Map<String, List<Offset>> _paths = const {};
+
+  List<List<int>> get _tokens => (widget.room.state!['tokens'] as List)
+      .map((row) => (row as List).map((e) => (e as num).toInt()).toList())
+      .toList();
+
+  List<int> get _offsets {
+    final raw = widget.room.state!['startOffsets'] as List?;
+    if (raw != null && raw.length >= _tokens.length) {
+      return raw.map((e) => (e as num).toInt()).toList();
+    }
+    return [for (var s = 0; s < _tokens.length; s++) s * 13];
+  }
+
+  @override
+  void dispose() {
+    _pulse.dispose();
+    _slide.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(_LudoBoard old) {
+    super.didUpdateWidget(old);
+    if (old.room.code != widget.room.code) {
+      _paths = const {};
+      _slide.stop();
+      return;
+    }
+    final oldTokens = (old.room.state!['tokens'] as List)
+        .map((row) => (row as List).map((e) => (e as num).toInt()).toList())
+        .toList();
+    final newTokens = _tokens;
+    if (oldTokens.length != newTokens.length) return;
+
+    // Diff: a normal move changes 1 token (mover), a capture changes 2
+    // (mover + victim back to base). Anything else is a reconnect jump.
+    final changed = <(int, int, int, int)>[]; // seat, token, from, to
+    for (var s = 0; s < newTokens.length; s++) {
+      for (var t = 0; t < newTokens[s].length; t++) {
+        if (oldTokens[s][t] != newTokens[s][t]) {
+          changed.add((s, t, oldTokens[s][t], newTokens[s][t]));
+        }
+      }
+    }
+    if (changed.isEmpty || changed.length > 2) return;
+    final offsets = _offsets;
+    final paths = <String, List<Offset>>{};
+    var maxSteps = 0;
+    for (final (seat, token, from, to) in changed) {
+      Offset at(int pos) => ludoCellCenter(
+          startOffset: offsets[seat], tokenIndex: token, pos: pos);
+      if (to == -1 && from >= 0) {
+        paths['$seat-$token'] = [at(from), at(-1)]; // captured: fly home
+        maxSteps = math.max(maxSteps, 3);
+      } else if (from == -1 && to == 0) {
+        paths['$seat-$token'] = [at(-1), at(0)]; // out of base
+        maxSteps = math.max(maxSteps, 2);
+      } else if (to > from && to - from <= 6) {
+        paths['$seat-$token'] = [for (var p = from; p <= to; p++) at(p)];
+        maxSteps = math.max(maxSteps, to - from);
+      } else {
+        return; // unexpected jump: snap, no animation
+      }
+    }
+    _paths = paths;
+    _slide.duration =
+        Duration(milliseconds: (maxSteps * 95).clamp(200, 650));
+    _slide.forward(from: 0).whenComplete(() {
+      if (mounted) setState(() => _paths = const {});
+    });
+  }
+
+  Offset _animatedCenter(String key, Offset target) {
+    final path = _paths[key];
+    if (path == null || path.length < 2 || !_slide.isAnimating) return target;
+    final t = Curves.easeInOut.transform(_slide.value) * (path.length - 1);
+    final i = t.floor().clamp(0, path.length - 2);
+    return Offset.lerp(path[i], path[i + 1], t - i)!;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final room = widget.room;
+    final state = room.state!;
+    final tokens = _tokens;
+    final offsets = _offsets;
+    final dice = (state['dice'] as num?)?.toInt() ?? 0;
+    final awaiting = state['awaitingMove'] == true;
+    final movable = ((state['movableTokens'] as List?) ?? [])
+        .map((e) => (e as num).toInt())
+        .toSet();
+    final myTurn = room.isMyTurn(widget.myUserId);
+    final mySeat = room.seatOf(widget.myUserId);
+    final currentSeat =
+        room.seats.indexWhere((s) => s.id == room.currentPlayerId);
+
+    // Corner colour per start offset: seat colour if occupied, else classic.
+    final cornerColors = <int, Color>{
+      for (final o in ludoCornerOffsets) o: _classicCornerColor(o),
+    };
+    final activeOffsets = <int>{};
+    for (var s = 0; s < tokens.length; s++) {
+      cornerColors[offsets[s]] = seatColors[s % seatColors.length];
+      activeOffsets.add(offsets[s]);
+    }
+
+    // Group tokens sharing a target cell so they shrink/offset visibly.
+    final groups = <String, List<String>>{};
+    final centers = <String, Offset>{};
+    for (var s = 0; s < tokens.length; s++) {
+      for (var t = 0; t < tokens[s].length; t++) {
+        final key = '$s-$t';
+        final c = ludoCellCenter(
+            startOffset: offsets[s], tokenIndex: t, pos: tokens[s][t]);
+        centers[key] = c;
+        groups
+            .putIfAbsent('${c.dx.toStringAsFixed(1)},${c.dy.toStringAsFixed(1)}',
+                () => [])
+            .add(key);
+      }
+    }
+    const stackOffsets = [
+      Offset(-0.19, -0.19),
+      Offset(0.19, -0.19),
+      Offset(-0.19, 0.19),
+      Offset(0.19, 0.19),
+      Offset(0, 0),
+    ];
+
+    final status = !room.isPlaying
+        ? ''
+        : myTurn
+            ? (awaiting ? 'Pick a glowing token' : 'Your turn — roll!')
+            : '${currentSeat >= 0 ? room.seats[currentSeat].displayName : 'Opponent'} is rolling…';
+
+    return Column(
+      children: [
+        LayoutBuilder(builder: (context, constraints) {
+          final size = constraints.maxWidth;
+          final cell = size / 15;
+          return SizedBox(
+            width: size,
+            height: size,
+            child: Stack(
+              clipBehavior: Clip.none,
+              children: [
+                CustomPaint(
+                  size: Size(size, size),
+                  painter: _LudoBoardPainter(
+                      cornerColors: cornerColors,
+                      activeOffsets: activeOffsets),
+                ),
+                AnimatedBuilder(
+                  animation: Listenable.merge([_pulse, _slide]),
+                  builder: (context, _) => Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      for (var s = 0; s < tokens.length; s++)
+                        for (var t = 0; t < tokens[s].length; t++)
+                          _tokenWidget(
+                            seat: s,
+                            token: t,
+                            cell: cell,
+                            center: _animatedCenter(
+                                '$s-$t', centers['$s-$t']!),
+                            stackIndex: () {
+                              final c = centers['$s-$t']!;
+                              final group = groups[
+                                  '${c.dx.toStringAsFixed(1)},${c.dy.toStringAsFixed(1)}']!;
+                              return group.length > 1
+                                  ? group.indexOf('$s-$t')
+                                  : -1;
+                            }(),
+                            stackOffset: stackOffsets,
+                            canMove: myTurn &&
+                                s == mySeat &&
+                                awaiting &&
+                                movable.contains(t),
+                          ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          );
+        }),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            _DiceFace(value: dice, size: 46),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Row(children: [
+                if (currentSeat >= 0) ...[
+                  Container(
+                    width: 12,
+                    height: 12,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: seatColors[currentSeat % seatColors.length],
+                      border: Border.all(color: Colors.white, width: 1.5),
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                ],
+                Flexible(
+                  child: Text(status,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: myTurn ? lime : muted,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14)),
+                ),
+              ]),
+            ),
+            FilledButton(
+              onPressed: (myTurn && !awaiting)
+                  ? () => widget.sendMove({'action': 'roll'})
+                  : null,
+              child: Text(awaiting && myTurn ? 'Pick token' : 'Roll dice'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _tokenWidget({
+    required int seat,
+    required int token,
+    required double cell,
+    required Offset center,
+    required int stackIndex,
+    required List<Offset> stackOffset,
+    required bool canMove,
+  }) {
+    final stacked = stackIndex >= 0;
+    final c = stacked
+        ? center + stackOffset[stackIndex % stackOffset.length]
+        : center;
+    final diameter = cell * (stacked ? 0.62 : 0.86);
+    final pulse = canMove ? 1 + 0.16 * Curves.easeInOut.transform(_pulse.value) : 1.0;
+    final color = seatColors[seat % seatColors.length];
+    return Positioned(
+      left: c.dx * cell - cell * 0.75,
+      top: c.dy * cell - cell * 0.75,
+      width: cell * 1.5,
+      height: cell * 1.5,
+      child: GestureDetector(
+        key: ValueKey('ludo-token-$seat-$token'),
+        behavior: HitTestBehavior.opaque,
+        onTap: canMove
+            ? () => widget.sendMove({'action': 'move', 'token': token})
+            : null,
+        child: Center(
+          child: Transform.scale(
+            scale: pulse,
+            child: Container(
+              width: diameter,
+              height: diameter,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  center: const Alignment(-0.35, -0.4),
+                  colors: [
+                    Color.lerp(color, Colors.white, 0.55)!,
+                    color,
+                    Color.lerp(color, Colors.black, 0.35)!,
+                  ],
+                ),
+                border: Border.all(
+                    color: canMove ? lime : Colors.white,
+                    width: canMove ? 2.6 : 1.8),
+                boxShadow: [
+                  const BoxShadow(
+                      color: Colors.black54,
+                      blurRadius: 3,
+                      offset: Offset(0, 1.5)),
+                  if (canMove)
+                    BoxShadow(
+                        color: lime.withValues(alpha: 0.85),
+                        blurRadius: 10 + 6 * _pulse.value),
+                ],
+              ),
+              child: Center(
+                child: Container(
+                  width: diameter * 0.38,
+                  height: diameter * 0.38,
+                  decoration: const BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _DiceFace extends StatelessWidget {
+  final int value;
+  final double size;
+  const _DiceFace({required this.value, required this.size});
+
+  @override
+  Widget build(BuildContext context) {
+    const pips = {
+      1: [4],
+      2: [0, 8],
+      3: [0, 4, 8],
+      4: [0, 2, 6, 8],
+      5: [0, 2, 4, 6, 8],
+      6: [0, 2, 3, 5, 6, 8],
+    };
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(size * 0.14),
+      decoration: BoxDecoration(
+        color: const Color(0xFFF4F7EC),
+        borderRadius: BorderRadius.circular(size * 0.22),
+        border: Border.all(color: borderColor),
+        boxShadow: const [
+          BoxShadow(color: Colors.black54, blurRadius: 4, offset: Offset(0, 2))
+        ],
+      ),
+      child: value < 1 || value > 6
+          ? Icon(Icons.casino, size: size * 0.55, color: Colors.black54)
+          : GridView.count(
+              crossAxisCount: 3,
+              physics: const NeverScrollableScrollPhysics(),
+              children: [
+                for (var i = 0; i < 9; i++)
+                  Center(
+                    child: Container(
+                      width: size * 0.15,
+                      height: size * 0.15,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: pips[value]!.contains(i)
+                            ? (value == 1
+                                ? const Color(0xFFFF4747)
+                                : Colors.black87)
+                            : Colors.transparent,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
+class _LudoBoardPainter extends CustomPainter {
+  final Map<int, Color> cornerColors;
+  final Set<int> activeOffsets;
+  const _LudoBoardPainter(
+      {required this.cornerColors, required this.activeOffsets});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cell = size.width / 15;
+    Rect rect(int c, int r, [int w = 1, int h = 1]) =>
+        Rect.fromLTWH(c * cell, r * cell, w * cell, h * cell);
+    final line = Paint()
+      ..color = const Color(0xFF1C2113)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = math.max(0.7, cell * 0.045);
+    const cellWhite = Color(0xFFF2F5E9);
+
+    Color dim(Color c, bool active) =>
+        active ? c : Color.lerp(c, const Color(0xFF141810), 0.72)!;
+
+    // Board backdrop.
+    final boardRect = Rect.fromLTWH(0, 0, size.width, size.height);
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(boardRect, Radius.circular(cell * 0.45)),
+        Paint()..color = const Color(0xFF0D1008));
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(boardRect, Radius.circular(cell * 0.45)),
+        Paint()
+          ..color = borderColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4);
+
+    // Yards.
+    for (final offset in ludoCornerOffsets) {
+      final (ox, oy) = ludoYardOrigin(offset);
+      final active = activeOffsets.contains(offset);
+      final color = dim(cornerColors[offset]!, active);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              rect(ox, oy, 6, 6).deflate(cell * 0.06),
+              Radius.circular(cell * 0.4)),
+          Paint()..color = color);
+      // Inner box.
+      final inner = Rect.fromLTWH((ox + 1) * cell, (oy + 1) * cell,
+          4 * cell, 4 * cell);
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(inner, Radius.circular(cell * 0.35)),
+          Paint()..color = active ? cellWhite : const Color(0xFF23281B));
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(inner, Radius.circular(cell * 0.35)),
+          line);
+      // Token slots.
+      for (final slot in const [
+        Offset(2, 2),
+        Offset(4, 2),
+        Offset(2, 4),
+        Offset(4, 4)
+      ]) {
+        final centre = Offset((ox + slot.dx) * cell, (oy + slot.dy) * cell);
+        canvas.drawCircle(
+            centre,
+            cell * 0.52,
+            Paint()
+              ..color = active
+                  ? color.withValues(alpha: 0.28)
+                  : const Color(0xFF171C10));
+        canvas.drawCircle(
+            centre,
+            cell * 0.52,
+            Paint()
+              ..color = color
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = math.max(1.2, cell * 0.09));
+      }
+    }
+
+    // Track cells.
+    for (var abs = 0; abs < 52; abs++) {
+      final (c, r) = ludoTrackCells[abs];
+      final isStart = ludoCornerOffsets.contains(abs);
+      final fill = isStart
+          ? dim(cornerColors[abs]!, activeOffsets.contains(abs))
+          : cellWhite;
+      canvas.drawRect(rect(c, r), Paint()..color = fill);
+      canvas.drawRect(rect(c, r), line);
+    }
+
+    // Home columns.
+    for (final offset in ludoCornerOffsets) {
+      final color = dim(cornerColors[offset]!, activeOffsets.contains(offset));
+      for (final (c, r) in ludoHomeCells(offset)) {
+        canvas.drawRect(rect(c, r), Paint()..color = color);
+        canvas.drawRect(rect(c, r), line);
+      }
+    }
+
+    // Home-entry arrows on the cell before each home column.
+    void arrow(int c, int r, Offset dir, Color color) {
+      final centre = Offset((c + 0.5) * cell, (r + 0.5) * cell);
+      final tip = centre + dir * cell * 0.34;
+      final perp = Offset(-dir.dy, dir.dx);
+      final path = Path()
+        ..moveTo(tip.dx, tip.dy)
+        ..lineTo(centre.dx - dir.dx * cell * 0.26 + perp.dx * cell * 0.24,
+            centre.dy - dir.dy * cell * 0.26 + perp.dy * cell * 0.24)
+        ..lineTo(centre.dx - dir.dx * cell * 0.26 - perp.dx * cell * 0.24,
+            centre.dy - dir.dy * cell * 0.26 - perp.dy * cell * 0.24)
+        ..close();
+      canvas.drawPath(path, Paint()..color = color);
+    }
+
+    arrow(0, 7, const Offset(1, 0),
+        dim(cornerColors[0]!, activeOffsets.contains(0)));
+    arrow(7, 0, const Offset(0, 1),
+        dim(cornerColors[13]!, activeOffsets.contains(13)));
+    arrow(14, 7, const Offset(-1, 0),
+        dim(cornerColors[26]!, activeOffsets.contains(26)));
+    arrow(7, 14, const Offset(0, -1),
+        dim(cornerColors[39]!, activeOffsets.contains(39)));
+
+    // Safe stars (drawn as paths; no font glyph dependency).
+    for (final abs in ludoSafeAbsolute) {
+      final (c, r) = ludoTrackCells[abs];
+      final isStart = ludoCornerOffsets.contains(abs);
+      final centre = Offset((c + 0.5) * cell, (r + 0.5) * cell);
+      final outer = cell * 0.34;
+      final inner = outer * 0.45;
+      final path = Path();
+      for (var i = 0; i < 10; i++) {
+        final radius = i.isEven ? outer : inner;
+        final angle = -math.pi / 2 + i * math.pi / 5;
+        final pt = centre + Offset(math.cos(angle), math.sin(angle)) * radius;
+        i == 0 ? path.moveTo(pt.dx, pt.dy) : path.lineTo(pt.dx, pt.dy);
+      }
+      path.close();
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color =
+                isStart ? Colors.white : const Color(0xFF8A927A));
+    }
+
+    // Centre home triangles.
+    final centre = Offset(7.5 * cell, 7.5 * cell);
+    void triangle(Offset a, Offset b, int offset) {
+      final path = Path()
+        ..moveTo(a.dx * cell, a.dy * cell)
+        ..lineTo(b.dx * cell, b.dy * cell)
+        ..lineTo(centre.dx, centre.dy)
+        ..close();
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color =
+                dim(cornerColors[offset]!, activeOffsets.contains(offset)));
+      canvas.drawPath(path, line);
+    }
+
+    triangle(const Offset(6, 6), const Offset(6, 9), 0);
+    triangle(const Offset(6, 6), const Offset(9, 6), 13);
+    triangle(const Offset(9, 6), const Offset(9, 9), 26);
+    triangle(const Offset(9, 9), const Offset(6, 9), 39);
+  }
+
+  @override
+  bool shouldRepaint(_LudoBoardPainter old) =>
+      old.cornerColors != cornerColors ||
+      old.activeOffsets.length != activeOffsets.length ||
+      !old.activeOffsets.containsAll(activeOffsets);
+}

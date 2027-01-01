@@ -142,10 +142,11 @@ class GamePluginTest {
         Map<String, Object> state = game.initialState(List.of("a", "b"));
         @SuppressWarnings("unchecked")
         List<List<Integer>> tokens = (List<List<Integer>>) state.get("tokens");
-        // a token0 at relative 10 (absolute 10). b seat1: absolute = 13+rel.
-        // Put b token0 at relative 50 -> absolute (13+50)%52 = 11. a rolls 1 -> lands 11, captures.
+        // 2P start offsets are [0, 26] (opposite corners). a token0 at
+        // relative 10 (absolute 10). Put b token0 at relative 37 ->
+        // absolute (26+37)%52 = 11. a rolls 1 -> lands 11, captures.
         tokens.get(0).set(0, 10);
-        tokens.get(1).set(0, 50);
+        tokens.get(1).set(0, 37);
         state.put("dice", 1);
         state.put("awaitingMove", true);
         state.put("movableTokens", List.of(0));
@@ -161,14 +162,23 @@ class GamePluginTest {
         Map<String, Object> state = game.initialState(List.of("a", "b"));
         @SuppressWarnings("unchecked")
         List<List<Integer>> tokens = (List<List<Integer>>) state.get("tokens");
-        // absolute 8 is safe. a at 7 rolls 1 -> 8. b token at rel (8-13+52)=47 -> absolute 8.
+        // absolute 8 is safe. a at 7 rolls 1 -> 8. b token at rel (8-26+52)=34 -> absolute 8.
         tokens.get(0).set(0, 7);
-        tokens.get(1).set(0, 47);
+        tokens.get(1).set(0, 34);
         state.put("dice", 1);
         state.put("awaitingMove", true);
         state.put("movableTokens", List.of(0));
         game.applyMove(state, "a", Map.of("action", "move", "token", 0));
-        assertEquals(47, tokens.get(1).get(0), "safe square token must not be captured");
+        assertEquals(34, tokens.get(1).get(0), "safe square token must not be captured");
+    }
+
+    @Test
+    void ludoStartOffsetsOppositeCornersForTwoPlayers() {
+        LudoPlugin game = new LudoPlugin();
+        assertEquals(List.of(0, 26),
+                game.initialState(List.of("a", "b")).get("startOffsets"));
+        assertEquals(List.of(0, 13, 26, 39),
+                game.initialState(List.of("a", "b", "c", "d")).get("startOffsets"));
     }
 
     @Test

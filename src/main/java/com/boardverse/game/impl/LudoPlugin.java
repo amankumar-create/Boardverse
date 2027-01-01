@@ -52,6 +52,7 @@ public class LudoPlugin implements GamePlugin {
             tokens.add(new ArrayList<>(List.of(-1, -1, -1, -1)));
         }
         state.put("tokens", tokens);
+        state.put("startOffsets", startOffsets(playerIds.size()));
         state.put("dice", 0);
         state.put("awaitingMove", false);
         state.put("movableTokens", List.of());
@@ -110,14 +111,14 @@ public class LudoPlugin implements GamePlugin {
 
         boolean captured = false;
         if (to >= 0 && to <= 50) {
-            int absolute = absolute(seat, to);
+            int absolute = absolute(state, seat, to);
             if (!SAFE_ABSOLUTE.contains(absolute)) {
                 for (int other = 0; other < tokens.size(); other++) {
                     if (other == seat) continue;
                     List<Integer> theirs = tokens.get(other);
                     for (int t = 0; t < TOKENS; t++) {
                         int pos = theirs.get(t);
-                        if (pos >= 0 && pos <= 50 && absolute(other, pos) == absolute) {
+                        if (pos >= 0 && pos <= 50 && absolute(state, other, pos) == absolute) {
                             theirs.set(t, -1);
                             captured = true;
                         }
@@ -139,8 +140,19 @@ public class LudoPlugin implements GamePlugin {
         if (!extra) StateUtil.advanceTurn(state);
     }
 
-    static int absolute(int seat, int relative) {
-        return (seat * 13 + relative) % 52;
+    /** Start-square offset per seat; 2P opposite corners, else consecutive. */
+    static List<Integer> startOffsets(int players) {
+        return players == 2 ? List.of(0, 26)
+                : players == 3 ? List.of(0, 13, 26)
+                : List.of(0, 13, 26, 39);
+    }
+
+    @SuppressWarnings("unchecked")
+    static int absolute(Map<String, Object> state, int seat, int relative) {
+        List<Integer> offsets = (List<Integer>) state.get("startOffsets");
+        int offset = offsets != null && seat < offsets.size()
+                ? offsets.get(seat) : seat * 13;
+        return (offset + relative) % 52;
     }
 
     static List<List<Integer>> tokens(Map<String, Object> state) {
@@ -181,12 +193,12 @@ public class LudoPlugin implements GamePlugin {
             if (from == -1) score += 30;                 // leave base
             if (to == FINISH) score += 50;               // finish a token
             if (to >= 0 && to <= 50) {
-                int abs = absolute(seat, to);
+                int abs = absolute(state, seat, to);
                 if (SAFE_ABSOLUTE.contains(abs)) score += 15;
                 for (int other = 0; other < tokens.size(); other++) {
                     if (other == seat) continue;
                     for (int pos : tokens.get(other)) {
-                        if (pos >= 0 && pos <= 50 && absolute(other, pos) == abs
+                        if (pos >= 0 && pos <= 50 && absolute(state, other, pos) == abs
                                 && !SAFE_ABSOLUTE.contains(abs)) {
                             score += 60; // capture
                         }
