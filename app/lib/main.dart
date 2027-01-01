@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'app_state.dart';
+import 'audio/audio_manager.dart';
 import 'screens/auth_screen.dart';
 import 'screens/rooms_screen.dart';
 import 'screens/lobby_screen.dart';
@@ -14,11 +15,11 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final lightTheme = await AppState.loadLightTheme();
   final savedToken = await AppState.loadSavedToken();
+  await AudioManager.instance.loadSettings();
   runApp(
     ChangeNotifierProvider(
-      create: (_) =>
-          AppState(lightTheme: lightTheme, savedToken: savedToken)
-            ..restoreSession(),
+      create: (_) => AppState(lightTheme: lightTheme, savedToken: savedToken)
+        ..restoreSession(),
       child: const BoardVerseApp(),
     ),
   );
@@ -34,6 +35,13 @@ class BoardVerseApp extends StatelessWidget {
       title: 'BoardVerse',
       debugShowCheckedModeBanner: false,
       theme: boardverseTheme(light: light),
+      // First pointer-down anywhere unlocks Web Audio (autoplay
+      // policy) so game sounds are ready before the first move.
+      builder: (context, child) => Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) => AudioManager.instance.unlock(),
+        child: child,
+      ),
       home: const _Root(),
     );
   }
@@ -153,7 +161,10 @@ class _ShellState extends State<_Shell> {
           : PlayfulNav(
               tab: tab,
               unread: state.dmUnreadTotal,
-              onTap: (i) => setState(() => tab = i),
+              onTap: (i) {
+                AudioManager.instance.play(AudioEvent.buttonTap);
+                setState(() => tab = i);
+              },
             ),
     );
   }

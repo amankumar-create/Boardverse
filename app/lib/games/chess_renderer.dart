@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../audio/audio_manager.dart';
 import '../models.dart';
 import '../theme.dart';
 
@@ -65,13 +66,22 @@ class _ChessBoardState extends State<_ChessBoard>
           _sliders = const [];
           _victim = null;
         });
+        // Check sting lands with the piece, then queued turn/win
+        // sounds release.
+        if (_pendingCheckSound) {
+          _pendingCheckSound = false;
+          AudioManager.instance.play(AudioEvent.check);
+        }
+        AudioManager.instance.endAnimation('chess-slide-$hashCode');
       }
     });
+  bool _pendingCheckSound = false;
   List<_Slider> _sliders = const [];
   ({String piece, String square})? _victim;
 
   @override
   void dispose() {
+    AudioManager.instance.endAnimation('chess-slide-$hashCode');
     _anim.dispose();
     super.dispose();
   }
@@ -83,7 +93,17 @@ class _ChessBoardState extends State<_ChessBoard>
     super.didUpdateWidget(old);
     final oldFen = old.room.state?['fen'] as String?;
     final newFen = widget.room.state?['fen'] as String?;
-    if (_placement(oldFen) == _placement(newFen)) return;
+    if (_placement(oldFen) == _placement(newFen)) {
+      // Server confirm of my optimistic move: placement unchanged, but
+      // check may newly be true (optimistic state can't know). The
+      // piece already landed, so the sting is in sync now.
+      if (old.room.state?['check'] != true &&
+          widget.room.state?['check'] == true &&
+          !_anim.isAnimating) {
+        AudioManager.instance.play(AudioEvent.check);
+      }
+      return;
+    }
     // New position arrived: the old selection no longer means anything.
     _selected = null;
     _maybeAnimate(old, oldFen, newFen);
@@ -138,6 +158,13 @@ class _ChessBoardState extends State<_ChessBoard>
     }
     _sliders = sliders;
     _victim = victim;
+    // Thock/capture at slide start — own optimistic move and opponent
+    // broadcast both animate through here, so one hook, no double.
+    // (Server confirm doesn't re-animate: placement is unchanged.)
+    AudioManager.instance.beginAnimation('chess-slide-$hashCode');
+    AudioManager.instance
+        .play(victim != null ? AudioEvent.pieceCapture : AudioEvent.pieceMove);
+    _pendingCheckSound = widget.room.state?['check'] == true;
     // Restart even if a previous slide is mid-flight (rapid bot reply):
     // the static grid already shows the newest position underneath.
     _anim.forward(from: 0);

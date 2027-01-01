@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../audio/audio_manager.dart';
 import '../models.dart';
 import '../theme.dart';
 
@@ -337,7 +338,12 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
         if (status == AnimationStatus.completed && mounted) {
           _landAll();
           setState(() => _flights = []);
-          if (_queue.isNotEmpty) _startEvent(_queue.removeAt(0));
+          if (_queue.isNotEmpty) {
+            _startEvent(_queue.removeAt(0));
+          } else {
+            // Sequence settled: release queued turn/win sounds.
+            AudioManager.instance.endAnimation('uno-flights-$hashCode');
+          }
         }
       });
   }
@@ -351,6 +357,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       if (!f.started && _elapsedMs >= f.delayMs) {
         f.started = true;
         changed = true;
+        // Sound at flight start, driven by the animation timeline —
+        // each penalty card whooshes as it lifts, never before.
+        if (f.sound != null) AudioManager.instance.play(f.sound!);
       }
       if (!f.landed && _elapsedMs >= f.delayMs + f.durationMs) {
         _land(f);
@@ -362,6 +371,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 
   void _land(_Flight f) {
     f.landed = true;
+    if (f.landSound != null) AudioManager.instance.play(f.landSound!);
     final id = f.revealCardId;
     if (id != null && _hiddenCardIds.remove(id)) _revealCardIds.add(id);
   }
@@ -400,7 +410,12 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
             toDiscard: true,
             previousDiscard: e.previousDiscard,
             delayMs: 0,
-            durationMs: 650));
+            durationMs: 650,
+            sound:
+                (e.playedCard!.type == 'wild' || e.playedCard!.type == 'wild4')
+                    ? AudioEvent.wildCard
+                    : AudioEvent.cardPlay,
+            landSound: e.unoCall ? AudioEvent.unoCall : null));
         drawBaseMs = 550; // first penalty card lifts as throw settles
       }
     }
@@ -419,6 +434,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
             toDiscard: false,
             delayMs: drawBaseMs + i * 300,
             durationMs: 600,
+            sound: e.playedCard != null
+                ? AudioEvent.cardPenalty
+                : AudioEvent.cardDraw,
             drawPlayerId: e.drawPlayerId,
             revealCardId:
                 i < e.revealCardIds.length ? e.revealCardIds[i] : null,
@@ -436,9 +454,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       return;
     }
     _flights = flights;
-    _seqTotalMs = flights
-        .map((f) => f.delayMs + f.durationMs)
-        .reduce(math.max);
+    AudioManager.instance.beginAnimation('uno-flights-$hashCode');
+    _seqTotalMs = flights.map((f) => f.delayMs + f.durationMs).reduce(math.max);
     _fly.duration = Duration(milliseconds: _seqTotalMs);
     _fly.forward(from: 0);
   }
@@ -481,6 +498,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       _queue.clear();
       _hiddenCardIds.clear();
       _fly.stop();
+      AudioManager.instance.endAnimation('uno-flights-$hashCode');
       return;
     }
     if (moveSeq == _seenSeq) {
@@ -529,10 +547,10 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     final drew = state['lastDraw'] as Map?;
     final hasPlayed =
         played != null && (played['seq'] as num?)?.toInt() == moveSeq;
-    final drawCount = (drew != null &&
-            (drew['seq'] as num?)?.toInt() == moveSeq)
-        ? ((drew['count'] as num?)?.toInt() ?? 0)
-        : 0;
+    final drawCount =
+        (drew != null && (drew['seq'] as num?)?.toInt() == moveSeq)
+            ? ((drew['count'] as num?)?.toInt() ?? 0)
+            : 0;
     if (hasPlayed || drawCount > 0) {
       final prevJson = old.room.state?['discardTop'] as Map?;
       final drawPlayerId = drawCount > 0 ? '${drew!['playerId']}' : null;
@@ -551,8 +569,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       final event = _SeqEvent(
         playedBy: hasPlayed ? '${played['playerId']}' : null,
         playedCard: hasPlayed
-            ? UnoCard.fromJson(
-                Map<String, dynamic>.from(played['card'] as Map))
+            ? UnoCard.fromJson(Map<String, dynamic>.from(played['card'] as Map))
             : null,
         previousDiscard: prevJson == null
             ? null
@@ -561,6 +578,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
         drawCount: drawCount,
         revealCardIds: revealIds,
         tapRect: _tapRect,
+        unoCall: hasPlayed && (handCounts['${played['playerId']}'] ?? 0) == 1,
       );
       _tapRect = null;
       if (_flights.isEmpty) {
@@ -582,6 +600,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    AudioManager.instance.endAnimation('uno-flights-$hashCode');
     _pulse.dispose();
     _fly.dispose();
     _bannerTimer?.cancel();
@@ -728,17 +747,15 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
           SizedBox(
             key: const ValueKey('uno-seat-left'),
             width: sideWidth,
-            child: leftSeat == null
-                ? null
-                : _opponentSeat(leftSeat, side: true),
+            child:
+                leftSeat == null ? null : _opponentSeat(leftSeat, side: true),
           ),
           Expanded(child: _centreTable(top)),
           SizedBox(
             key: const ValueKey('uno-seat-right'),
             width: sideWidth,
-            child: rightSeat == null
-                ? null
-                : _opponentSeat(rightSeat, side: true),
+            child:
+                rightSeat == null ? null : _opponentSeat(rightSeat, side: true),
           ),
         ],
       ),
@@ -770,8 +787,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
               children: [
                 for (var i = 0; i < shownBacks; i++)
                   Transform.translate(
-                    offset: Offset(
-                        (i - (shownBacks - 1) / 2) * (side ? 7 : 9), 0),
+                    offset:
+                        Offset((i - (shownBacks - 1) / 2) * (side ? 7 : 9), 0),
                     child: Transform.rotate(
                       angle: (i - (shownBacks - 1) / 2) * 0.09,
                       child: UnoCardBack(width: side ? 22 : 24),
@@ -799,8 +816,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                       avatar(seat.displayName, seat.avatarColor, radius: 13),
                       13),
                   const SizedBox(width: 4),
-                  _countBadge(count,
-                      uno: count == 1 && widget.room.isPlaying),
+                  _countBadge(count, uno: count == 1 && widget.room.isPlaying),
                 ],
               ),
               Text(seat.displayName,
@@ -922,7 +938,10 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
               right: 4,
               child: FilledButton(
                 key: const ValueKey('uno-pass'),
-                onPressed: () => widget.sendMove({'action': 'pass'}),
+                onPressed: () {
+                  AudioManager.instance.play(AudioEvent.buttonTap);
+                  widget.sendMove({'action': 'pass'});
+                },
                 style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 14, vertical: 8)),
@@ -940,8 +959,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     final accent = unoColors[activeColor] ?? lime;
     final mustDraw =
         myTurn && !awaitingDecision && !pendingDraw && playableIds.isEmpty;
-    final canDraw =
-        myTurn && !awaitingDecision && !pendingDraw && !_animating;
+    final canDraw = myTurn && !awaitingDecision && !pendingDraw && !_animating;
     final throwFlight = _flights.where((f) => f.toDiscard && !f.landed);
     final queuedThrow = _queue.where((e) => e.playedCard != null);
     final prevDiscard = throwFlight.isNotEmpty
@@ -1086,8 +1104,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     if (hand.isEmpty) {
       return const SizedBox(
           height: cardH + 26,
-          child:
-              Center(child: Text('🏆', style: TextStyle(fontSize: 30))));
+          child: Center(child: Text('🏆', style: TextStyle(fontSize: 30))));
     }
     // Overlap step: spread to fit when possible, tighter + scrollable
     // when the hand grows.
@@ -1121,10 +1138,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   }
 
   Widget _handCard(UnoCard card, int index, int total, {bool drawn = false}) {
-    final playable = myTurn &&
-        !pendingDraw &&
-        !_animating &&
-        playableIds.contains(card.id);
+    final playable =
+        myTurn && !pendingDraw && !_animating && playableIds.contains(card.id);
     final dimmed = myTurn && !playable;
     final hidden = _hiddenCardIds.contains(card.id);
     final revealing = _revealCardIds.contains(card.id);
@@ -1346,6 +1361,8 @@ class _Flight {
   final int delayMs; // start offset on the sequence timeline
   final int durationMs;
   final String? drawPlayerId; // set for draw flights (count increments)
+  final AudioEvent? sound; // fired the frame this flight starts
+  final AudioEvent? landSound; // fired the frame this flight lands
   String? revealCardId; // own drawn card revealed on landing
   bool started = false;
   bool landed = false;
@@ -1358,6 +1375,8 @@ class _Flight {
       required this.delayMs,
       required this.durationMs,
       this.drawPlayerId,
+      this.sound,
+      this.landSound,
       this.revealCardId});
 }
 
@@ -1370,6 +1389,7 @@ class _SeqEvent {
   final int drawCount;
   final List<String> revealCardIds;
   final Rect? tapRect;
+  final bool unoCall; // thrower is down to one card
   const _SeqEvent(
       {this.playedBy,
       this.playedCard,
@@ -1377,5 +1397,6 @@ class _SeqEvent {
       this.drawPlayerId,
       this.drawCount = 0,
       this.revealCardIds = const [],
-      this.tapRect});
+      this.tapRect,
+      this.unoCall = false});
 }

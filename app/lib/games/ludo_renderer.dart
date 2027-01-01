@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../audio/audio_manager.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'dice.dart';
@@ -132,6 +133,8 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
   bool _diceRolling = false;
   Map<String, List<Offset>>? _queuedPaths;
   int _queuedSteps = 0;
+  bool _queuedCapture = false;
+  int _lastStepSound = -1;
 
   List<List<int>> get _tokens => (widget.room.state!['tokens'] as List)
       .map((row) => (row as List).map((e) => (e as num).toInt()).toList())
@@ -147,6 +150,7 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    AudioManager.instance.endAnimation('ludo-slide-$hashCode');
     _pulse.dispose();
     _slide.dispose();
     super.dispose();
@@ -211,14 +215,16 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
         return; // unexpected jump: snap, no animation
       }
     }
+    final capture = changed.any((c) => c.$4 == -1 && c.$3 >= 0);
     if (_diceRolling) {
       // Bot/opponent moved while the die is still tumbling: hold the
       // token slide until it settles.
       _queuedPaths = paths;
       _queuedSteps = maxSteps;
+      _queuedCapture = capture;
       return;
     }
-    _startSlide(paths, maxSteps);
+    _startSlide(paths, maxSteps, capture: capture);
   }
 
   Offset _animatedCenter(String key, Offset target) {
@@ -229,10 +235,29 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
     return Offset.lerp(path[i], path[i + 1], t - i)!;
   }
 
-  void _startSlide(Map<String, List<Offset>> paths, int maxSteps) {
+  void _startSlide(Map<String, List<Offset>> paths, int maxSteps,
+      {bool capture = false}) {
     _paths = paths;
     _slide.duration = Duration(milliseconds: (maxSteps * 95).clamp(200, 650));
+    // Register before the dice animation is released so queued
+    // turn/win sounds wait for the slide, not just the die.
+    AudioManager.instance.beginAnimation('ludo-slide-$hashCode');
+    _lastStepSound = -1;
+    void stepSounds() {
+      // One click per cell crossed, driven by the slide's own
+      // progress — sound and token can never drift apart.
+      final step = (_slide.value * maxSteps).floor();
+      if (step != _lastStepSound) {
+        _lastStepSound = step;
+        AudioManager.instance.play(AudioEvent.tokenMove);
+      }
+    }
+
+    _slide.addListener(stepSounds);
     _slide.forward(from: 0).whenComplete(() {
+      _slide.removeListener(stepSounds);
+      if (capture) AudioManager.instance.play(AudioEvent.tokenCapture);
+      AudioManager.instance.endAnimation('ludo-slide-$hashCode');
       if (mounted) setState(() => _paths = const {});
     });
   }
@@ -242,8 +267,10 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
     if (!rolling && _queuedPaths != null && mounted) {
       final paths = _queuedPaths!;
       final steps = _queuedSteps;
+      final capture = _queuedCapture;
       _queuedPaths = null;
-      setState(() => _startSlide(paths, steps));
+      _queuedCapture = false;
+      setState(() => _startSlide(paths, steps, capture: capture));
     }
   }
 
@@ -303,7 +330,7 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
             ? 'Rolling… 🎲'
             : myTurn
                 ? (awaiting ? 'Pick a glowing token' : 'Your turn — roll!')
-            : '${currentSeat >= 0 ? room.seats[currentSeat].displayName : 'Opponent'} is rolling…';
+                : '${currentSeat >= 0 ? room.seats[currentSeat].displayName : 'Opponent'} is rolling…';
 
     return Column(
       children: [

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../audio/audio_manager.dart';
 import '../models.dart';
 import '../screens/profile_sheet.dart';
 import '../theme.dart';
@@ -52,6 +53,13 @@ class _PunchlineViewState extends State<_PunchlineView> {
       _phaseKey = _key;
       _answerInput.clear();
       _selectedAnswerId = null;
+      // Phase transition is the visual event; sting fires with it.
+      // (FINAL also gets win/lose from AppState — phaseChange would
+      // double up, so skip it there.)
+      if (phase != 'FINAL') {
+        AudioManager.instance.play(AudioEvent.phaseChange,
+            dedupeKey: 'punchline:${widget.room.code}:$_key');
+      }
     }
   }
 
@@ -243,8 +251,11 @@ class _PunchlineViewState extends State<_PunchlineView> {
           FilledButton.icon(
             onPressed: _answerInput.text.trim().isEmpty
                 ? null
-                : () => widget.sendMove(
-                    {'action': 'submit', 'text': _answerInput.text.trim()}),
+                : () {
+                    AudioManager.instance.play(AudioEvent.submitPop);
+                    widget.sendMove(
+                        {'action': 'submit', 'text': _answerInput.text.trim()});
+                  },
             icon: const Icon(Icons.send),
             label: const Text('Submit 🚀'),
             style: FilledButton.styleFrom(
@@ -289,8 +300,11 @@ class _PunchlineViewState extends State<_PunchlineView> {
           FilledButton.icon(
             onPressed: _selectedAnswerId == null
                 ? null
-                : () => widget.sendMove(
-                    {'action': 'vote', 'answerId': _selectedAnswerId}),
+                : () {
+                    AudioManager.instance.play(AudioEvent.votePop);
+                    widget.sendMove(
+                        {'action': 'vote', 'answerId': _selectedAnswerId});
+                  },
             icon: const Icon(Icons.how_to_vote),
             label: const Text('Vote 🗳️'),
             style: FilledButton.styleFrom(

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../audio/audio_manager.dart';
 import '../theme.dart';
 
 /// Shared dice tumble (Ludo, Snakes & Ladders).
@@ -89,6 +90,10 @@ class _DiceTumblerState extends State<DiceTumbler>
   }
 
   void _start() {
+    // Sound starts with the tumble, same frame — own tap and
+    // opponent broadcast both land here.
+    AudioManager.instance.beginAnimation('dice-$hashCode');
+    AudioManager.instance.play(AudioEvent.diceRoll);
     _rolling = true;
     _tumbleDone = false;
     // A result that arrived with the signal (opponent roll broadcast)
@@ -122,15 +127,21 @@ class _DiceTumblerState extends State<DiceTumbler>
     // -> face timer keeps cycling gently until the result lands here.
     if (!_rolling || !_tumbleDone || _result == null) return;
     _faceTimer?.cancel();
+    // Land sound at the settle moment. Notify first so the board can
+    // register its token slide/reveal animation, THEN release queued
+    // sounds — the your-turn ding waits for die + slide, in order.
+    AudioManager.instance.play(AudioEvent.diceLand);
     setState(() {
       _rolling = false;
       _face = _result!;
     });
     widget.onRollingChanged?.call(false);
+    AudioManager.instance.endAnimation('dice-$hashCode');
   }
 
   @override
   void dispose() {
+    AudioManager.instance.endAnimation('dice-$hashCode');
     _faceTimer?.cancel();
     _ctrl.dispose();
     super.dispose();

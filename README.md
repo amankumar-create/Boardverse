@@ -266,6 +266,29 @@ Never make the player wait on a websocket round trip to see their own move:
 
 A new game that does neither needs a deliberate reason.
 
+### Sound — synced to animation, standing rule
+
+One `AudioManager` (`app/lib/audio/`), semantic events, synthesized
+sounds (Web Audio oscillators + filtered noise, no asset files; native
+builds are silent behind the same interface for now). Mute toggle in
+the profile tab, persisted, on by default.
+
+**Sounds and animations must never be out of sync.** A sound is fired
+by the same code that starts its animation — never by a separate timer
+or by guessing from state changes:
+
+- Own optimistic action: sound on tap, the frame the animation starts.
+- Opponent/bot action: sound when their animation starts on broadcast,
+  including queued animations (each Uno penalty card sounds at its own
+  flight start; dice land sounds at settle; Ludo step clicks follow the
+  slide's progress).
+- Turn/win/lose sounds queue behind running animations
+  (`beginAnimation`/`endAnimation` + `playAfterAnimations`) so they land
+  with the settled board, not mid-flight.
+- Dedupe keys (moveSeq/state identity) suppress optimistic-vs-confirm
+  replays; reconnect/state recovery never replays historical sounds.
+- Audio failure is always a silent no-op; it never blocks gameplay.
+
 ### 3. Test it
 
 Add a unit test next to `GamePluginTest` (win detection + one illegal move),

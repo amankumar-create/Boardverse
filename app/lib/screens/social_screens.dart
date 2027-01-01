@@ -463,10 +463,19 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 semanticsLabel: 'games'),
           ]),
           const SizedBox(height: 26),
-          _ThemeToggle(
-            light: state.lightTheme,
-            onChanged: state.setLightTheme,
-          ),
+          Row(children: [
+            Expanded(
+              child: _ThemeToggle(
+                light: state.lightTheme,
+                onChanged: state.setLightTheme,
+              ),
+            ),
+            const SizedBox(width: 12),
+            _SoundToggle(
+              enabled: state.soundEnabled,
+              onChanged: state.setSoundEnabled,
+            ),
+          ]),
           const SizedBox(height: 26),
           TextField(
             controller: name,
@@ -640,6 +649,42 @@ class _ThemeToggle extends StatelessWidget {
             color: violet,
             label: 'Dark theme'),
       ]),
+    );
+  }
+}
+
+/// Speaker mute toggle, sitting next to the theme pill. Icon-only;
+/// choice persists locally (see AudioManager/AppState).
+class _SoundToggle extends StatelessWidget {
+  final bool enabled;
+  final ValueChanged<bool> onChanged;
+  const _SoundToggle({required this.enabled, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      selected: enabled,
+      label: enabled ? 'Sound on' : 'Sound off',
+      child: PressableScale(
+        onTap: () => onChanged(!enabled),
+        child: AnimatedContainer(
+          key: const ValueKey('sound-toggle'),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut,
+          width: 62,
+          height: 62,
+          decoration: BoxDecoration(
+            color: enabled ? teal : context.pal.panel2,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Icon(
+            enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded,
+            size: 26,
+            color: enabled ? Colors.black : context.pal.muted,
+          ),
+        ),
+      ),
     );
   }
 }

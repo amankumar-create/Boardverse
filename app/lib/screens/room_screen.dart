@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../app_state.dart';
+import '../audio/audio_manager.dart';
 import '../games/game_tiles.dart';
 import '../games/renderers.dart';
 import '../models.dart';
@@ -349,14 +350,20 @@ class _RoomScreenState extends State<RoomScreen> {
           const SizedBox(height: 8),
           Row(mainAxisAlignment: MainAxisAlignment.center, children: [
             FilledButton(
-              onPressed: () => state.rematch('accept'),
+              onPressed: () {
+                AudioManager.instance.play(AudioEvent.buttonTap);
+                state.rematch('accept');
+              },
               style: FilledButton.styleFrom(
                   backgroundColor: lime, foregroundColor: Colors.black),
               child: const Text('✅ Accept'),
             ),
             const SizedBox(width: 10),
             OutlinedButton(
-              onPressed: () => state.rematch('decline'),
+              onPressed: () {
+                AudioManager.instance.play(AudioEvent.buttonTap);
+                state.rematch('decline');
+              },
               child: const Text('✕ Decline'),
             ),
           ]),
@@ -381,7 +388,10 @@ class _RoomScreenState extends State<RoomScreen> {
           ),
           const SizedBox(width: 10),
           OutlinedButton(
-            onPressed: () => state.rematch('decline'),
+            onPressed: () {
+              AudioManager.instance.play(AudioEvent.buttonTap);
+              state.rematch('decline');
+            },
             child: const Text('✕ Cancel'),
           ),
         ]),
@@ -394,7 +404,10 @@ class _RoomScreenState extends State<RoomScreen> {
       padding: const EdgeInsets.only(top: 10),
       child: Center(
         child: FilledButton(
-          onPressed: () => state.rematch('request'),
+          onPressed: () {
+            AudioManager.instance.play(AudioEvent.buttonTap);
+            state.rematch('request');
+          },
           style: FilledButton.styleFrom(
               backgroundColor: accent, foregroundColor: Colors.black),
           child: const Text('🔁 Rematch'),
@@ -1068,7 +1081,10 @@ class _WaitingLobbyState extends State<_WaitingLobby>
           );
         },
         child: PressableScale(
-          onTap: widget.onStart,
+          onTap: () {
+            AudioManager.instance.play(AudioEvent.buttonTap);
+            widget.onStart();
+          },
           child: Container(
             padding: const EdgeInsets.fromLTRB(30, 16, 36, 16),
             decoration: BoxDecoration(

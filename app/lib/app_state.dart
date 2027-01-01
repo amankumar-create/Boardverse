@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import 'api.dart';
+import 'audio/audio_manager.dart';
 import 'games/optimistic.dart';
 import 'models.dart';
 
@@ -52,6 +53,20 @@ class AppState extends ChangeNotifier {
     SharedPreferences.getInstance()
         .then((prefs) => prefs.setBool(_themePrefKey, light))
         .catchError((_) => false);
+  }
+
+  // ---------- sound ----------
+  /// Synthesized game sounds, on by default, muted from the profile
+  /// tab next to the theme toggle. See AudioManager for the
+  /// sound/animation sync rule.
+  bool get soundEnabled => AudioManager.instance.enabled;
+
+  void setSoundEnabled(bool enabled) {
+    AudioManager.instance.setEnabled(enabled);
+    if (enabled) {
+      AudioManager.instance.play(AudioEvent.join);
+    }
+    notifyListeners();
   }
 
   User? me;
@@ -149,8 +164,7 @@ class AppState extends ChangeNotifier {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_userPrefKey);
       if (raw != null) {
-        me = User.fromJson(
-            Map<String, dynamic>.from(jsonDecode(raw) as Map));
+        me = User.fromJson(Map<String, dynamic>.from(jsonDecode(raw) as Map));
       }
     } catch (_) {}
   }
@@ -232,6 +246,7 @@ class AppState extends ChangeNotifier {
     if (m == 'Game already started') return 'Game already started 🚪';
     return m.isEmpty ? "Couldn't enter room 🚪" : m;
   }
+
   // Create/join tapped while the socket was down; sent on next WELCOME.
   Map<String, dynamic>? _pendingRoomAction;
   // Chat texts queued while offline, flushed after rejoining on reconnect.
@@ -272,6 +287,7 @@ class AppState extends ChangeNotifier {
   }
 
   void logout() {
+    AudioManager.instance.resetAnimations();
     _wantConnection = false;
     _reconnectTimer?.cancel();
     _pingTimer?.cancel();
@@ -404,9 +420,12 @@ class AppState extends ChangeNotifier {
         if (_enteringRoom ||
             currentRoom == null ||
             currentRoom!.code == room.code) {
-          if (currentRoom?.code != room.code) chat.clear();
+          final prev = currentRoom;
+          final wasEntering = _enteringRoom;
+          if (prev?.code != room.code) chat.clear();
           currentRoom = room;
           _endEntering();
+          _roomSounds(prev, room, wasEntering: wasEntering);
           // Server state supersedes any optimistic move: confirmation,
           // bot reply and divergence all land here with no flicker back.
           _confirmedState = null;
@@ -432,6 +451,11 @@ class AppState extends ChangeNotifier {
               fromId: '${from['id']}',
               avatarColor: from['avatarColor'] as String? ?? '#B4FF39',
               at: at));
+          if ('${from['id']}' != me?.id) {
+            AudioManager.instance.play(AudioEvent.messagePop,
+                dedupeKey:
+                    'chat:${msg['code']}:${at?.millisecondsSinceEpoch}:$text');
+          }
         }
         break;
       case 'FEED_POST':
@@ -456,6 +480,8 @@ class AppState extends ChangeNotifier {
           convo.add(message);
         }
         if (message.fromId != me?.id) {
+          AudioManager.instance.play(AudioEvent.messagePop,
+              dedupeKey: 'dm:${message.id ?? message.at}');
           if (openDmUserId == otherId) {
             _send({'type': 'DM_READ', 'userId': otherId});
           } else {
@@ -481,6 +507,69 @@ class AppState extends ChangeNotifier {
         break;
     }
     notifyListeners();
+  }
+
+  /// Common room sounds on live transitions only. First adoption /
+  /// reconnect state recovery (prev null or different room, not via a
+  /// create/join tap) is silent — no historical sounds. Turn/win
+  /// sounds queue behind running animations via the AudioManager
+  /// registry so they land with the settled board, never mid-flight;
+  /// dedupe keys make optimistic-vs-confirm and repeat broadcasts
+  /// fire at most once.
+  void _roomSounds(Room? prev, Room room, {required bool wasEntering}) {
+    final audio = AudioManager.instance;
+    final myId = me?.id;
+    if (myId == null) return;
+    if (wasEntering) {
+      audio.play(AudioEvent.join, dedupeKey: 'join:${room.code}');
+      return;
+    }
+    if (prev == null || prev.code != room.code) return;
+    // Someone joined the waiting room.
+    if (room.isWaiting && room.seats.length > prev.seats.length) {
+      audio.play(AudioEvent.join,
+          dedupeKey: 'seat:${room.code}:${room.seats.length}');
+    }
+    // Identity for this exact state, so repeat broadcasts dedupe but
+    // a later rematch/turn with identical text still sounds.
+    final stateId = jsonEncode(room.state).hashCode;
+    // Game started (host pressed Start, or rematch accepted).
+    if (prev.isWaiting && room.isPlaying) {
+      audio.play(AudioEvent.phaseChange,
+          dedupeKey: 'start:${room.code}:$stateId');
+    }
+    if (prev.isFinished && room.isPlaying) {
+      audio.play(AudioEvent.join,
+          dedupeKey: 'rematch-start:${room.code}:$stateId');
+    }
+    // Rematch requested by the opponent.
+    if (room.rematchRequestedBy != null &&
+        room.rematchRequestedBy != myId &&
+        prev.rematchRequestedBy != room.rematchRequestedBy) {
+      audio.play(AudioEvent.messagePop, dedupeKey: 'rematch-ask:${room.code}');
+    }
+    // Match finished: win/lose after the final animation settles.
+    if (prev.isPlaying && room.isFinished) {
+      final winners =
+          ((room.state?['winners'] as List?) ?? []).map((e) => '$e');
+      final event = (room.winnerId == myId || winners.contains(myId))
+          ? AudioEvent.win
+          : (room.winnerId == null && winners.isEmpty)
+              ? AudioEvent.draw
+              : AudioEvent.lose;
+      audio.playAfterAnimations(event,
+          dedupeKey: 'finish:${room.code}:$stateId');
+      return;
+    }
+    // Turn came to me (not the opening turn of a fresh game — the
+    // start sound covers that).
+    if (room.isPlaying &&
+        prev.isPlaying &&
+        !prev.isMyTurn(myId) &&
+        room.isMyTurn(myId)) {
+      audio.playAfterAnimations(AudioEvent.yourTurn,
+          dedupeKey: 'turn:${room.code}:$stateId');
+    }
   }
 
   String? consumeError() {
@@ -593,6 +682,7 @@ class AppState extends ChangeNotifier {
   }
 
   void leaveRoom() {
+    AudioManager.instance.resetAnimations();
     if (currentRoom != null) {
       _send({'type': 'LEAVE_ROOM', 'code': currentRoom!.code});
     }

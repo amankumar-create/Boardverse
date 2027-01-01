@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../audio/audio_manager.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'dice.dart';
@@ -60,7 +61,22 @@ class _SnakesBoardState extends State<_SnakesBoard> {
   void _onDiceRollingChanged(bool rolling) {
     _diceRolling = rolling;
     if (!rolling && mounted) {
+      // Reveal = token animation start: sound fires with it, and the
+      // reveal is registered so turn/win sounds wait for it to land.
+      // (Called before the dice animation is released.)
+      final event = widget.room.lastEvent;
+      AudioManager.instance.beginAnimation('snakes-reveal-$hashCode');
+      AudioManager.instance.play(event.contains('snake bite')
+          ? AudioEvent.tokenCapture
+          : event.contains('climbed a ladder')
+              ? AudioEvent.phaseChange
+              : AudioEvent.tokenMove);
       setState(() => _frozenPositions = null); // reveal the move
+      // Release after the 350ms reveal (onEnd below may not fire if
+      // the token's container didn't implicitly animate).
+      Future.delayed(const Duration(milliseconds: 380), () {
+        AudioManager.instance.endAnimation('snakes-reveal-$hashCode');
+      });
     }
   }
 
@@ -137,16 +153,16 @@ class _SnakesBoardState extends State<_SnakesBoard> {
                         children: tokensHere
                             .map((s) => AnimatedContainer(
                                   key: ValueKey('snakes-token-$s'),
-                                  duration:
-                                      const Duration(milliseconds: 350),
+                                  onEnd: () => AudioManager.instance
+                                      .endAnimation('snakes-reveal-$hashCode'),
+                                  duration: const Duration(milliseconds: 350),
                                   curve: Curves.easeOutBack,
                                   width: cell * 0.4,
                                   height: cell * 0.4,
                                   margin: const EdgeInsets.only(right: 2),
                                   decoration: BoxDecoration(
                                     shape: BoxShape.circle,
-                                    color:
-                                        seatColors[s % seatColors.length],
+                                    color: seatColors[s % seatColors.length],
                                     border: Border.all(
                                         color: Colors.black, width: 1.5),
                                   ),
