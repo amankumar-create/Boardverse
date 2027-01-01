@@ -60,12 +60,16 @@ class Seat {
   final bool online;
   final String avatarColor;
 
+  /// Career wins (game-end overlay); 0 for bots / older payloads.
+  final int wins;
+
   Seat.fromJson(Json j)
       : id = '${j['id']}',
         displayName = j['displayName'] as String? ?? '',
         bot = j['bot'] == true,
         online = j['online'] == true,
-        avatarColor = j['avatarColor'] as String? ?? '#B4FF39';
+        avatarColor = j['avatarColor'] as String? ?? '#B4FF39',
+        wins = (j['wins'] as num?)?.toInt() ?? 0;
 }
 
 class Room {

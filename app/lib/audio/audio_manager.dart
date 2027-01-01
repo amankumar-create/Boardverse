@@ -396,6 +396,7 @@ class AudioManager {
   // until every registered animation has settled.
   final Set<String> _animations = {};
   final List<_QueuedSound> _queue = [];
+  final List<(void Function(), Timer)> _settleCallbacks = [];
 
   /// Saved mute choice, read before runApp (with theme/session).
   /// Default ON; the browser still needs a first gesture to unlock.
@@ -469,7 +470,7 @@ class AudioManager {
   /// stuck animation must not produce a late, out-of-sync ding).
   void endAnimation(String id) {
     _animations.remove(id);
-    if (_animations.isNotEmpty || _queue.isEmpty) return;
+    if (_animations.isNotEmpty) return;
     final queued = List<_QueuedSound>.of(_queue);
     _queue.clear();
     final now = _clock();
@@ -477,6 +478,31 @@ class AudioManager {
       if (now.difference(q.queuedAt) > _queueMaxAge) continue;
       play(q.event, dedupeKey: q.dedupeKey);
     }
+    final callbacks = List<(void Function(), Timer)>.of(_settleCallbacks);
+    _settleCallbacks.clear();
+    for (final (callback, timer) in callbacks) {
+      timer.cancel();
+      callback();
+    }
+  }
+
+  /// Run [callback] once no registered animation is running
+  /// (immediately if none is) — e.g. the game-end overlay appears
+  /// after the final flight/slide settles, never mid-animation.
+  /// A stuck animation can't block it forever: forced after 4s.
+  void runAfterAnimations(void Function() callback) {
+    if (_animations.isEmpty) {
+      callback();
+      return;
+    }
+    late final (void Function(), Timer) entry;
+    entry = (
+      callback,
+      Timer(const Duration(seconds: 4), () {
+        if (_settleCallbacks.remove(entry)) callback();
+      })
+    );
+    _settleCallbacks.add(entry);
   }
 
   /// Play once no registered animation is running (immediately if
@@ -496,6 +522,10 @@ class AudioManager {
   void resetAnimations() {
     _animations.clear();
     _queue.clear();
+    for (final (_, timer) in _settleCallbacks) {
+      timer.cancel();
+    }
+    _settleCallbacks.clear();
   }
 
   @visibleForTesting

@@ -207,6 +207,17 @@ public class SocialService {
         return out;
     }
 
+    /** Career wins for a seat id (game-end overlay); 0 for bots/unknown. */
+    @Transactional(readOnly = true)
+    public int winsOf(String playerId) {
+        try {
+            return users.findById(Long.parseLong(playerId))
+                    .map(User::getWins).orElse(0);
+        } catch (NumberFormatException e) {
+            return 0; // bot seat
+        }
+    }
+
     /**
      * Called once when a match finishes: updates stats for every human player
      * and auto-posts the result to the feed from the winner (or first human on a draw).

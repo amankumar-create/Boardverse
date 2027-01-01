@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -31,6 +32,12 @@ class _RoomScreenState extends State<RoomScreen> {
   int _unread = 0;
   bool _canSend = false;
   bool _chatExpanded = false;
+  // Game-end overlay state (per finished match, see _syncEndOverlay).
+  String? _endKey;
+  bool _endVisible = false;
+  bool _endDismissed = false;
+  bool _endScheduled = false;
+  Timer? _endTimer;
 
   @override
   void initState() {
@@ -43,6 +50,7 @@ class _RoomScreenState extends State<RoomScreen> {
 
   @override
   void dispose() {
+    _endTimer?.cancel();
     chatInput.dispose();
     chatScroll.dispose();
     super.dispose();
@@ -130,6 +138,7 @@ class _RoomScreenState extends State<RoomScreen> {
     final winnerSeat = room.winnerId == null
         ? null
         : room.seats.where((s) => s.id == room.winnerId).firstOrNull;
+    _syncEndOverlay(room, me);
 
     return SafeArea(
       bottom: false, // the chat bar handles the bottom inset itself
@@ -141,88 +150,98 @@ class _RoomScreenState extends State<RoomScreen> {
           if (!room.isWaiting) _playerChips(room),
           if (!state.wsConnected) _reconnectBanner(),
           Expanded(
-            child: room.isWaiting
-                ? _WaitingLobby(
-                    room: room,
-                    meId: me.id,
-                    iAmHost: iAmHost,
-                    onStart: state.startGame,
-                  )
-                : LayoutBuilder(
-                    builder: (context, constraints) {
-                      // Board as large as the space allows: width-driven on
-                      // phones, height-capped on wide screens so it never
-                      // overflows (renderer chrome like captured rows/status
-                      // needs roughly 100px beyond the square board itself).
-                      final maxBoardWidth = math
-                          .min(constraints.maxWidth - 16,
-                              math.max(280.0, constraints.maxHeight - 100))
-                          .clamp(0.0, 680.0);
-                      if (room.gameId == 'uno' && room.state != null) {
-                        // Uno spreads over the full height (seat high,
-                        // piles centred, hand low): bound it instead of
-                        // scrolling a centred, concentrated column.
-                        return Center(
-                          child: SizedBox(
-                            width: maxBoardWidth,
-                            height: constraints.maxHeight,
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                if (room.isFinished)
-                                  _finishedCard(state, room, me, winnerSeat),
-                                Expanded(
-                                  child: renderer(
-                                      context, room, me.id, state.sendMove),
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }
-                      return SingleChildScrollView(
-                        child: ConstrainedBox(
-                          constraints:
-                              BoxConstraints(minHeight: constraints.maxHeight),
-                          child: Center(
+            child: Stack(children: [
+              room.isWaiting
+                  ? _WaitingLobby(
+                      room: room,
+                      meId: me.id,
+                      iAmHost: iAmHost,
+                      onStart: state.startGame,
+                    )
+                  : LayoutBuilder(
+                      builder: (context, constraints) {
+                        // Board as large as the space allows: width-driven on
+                        // phones, height-capped on wide screens so it never
+                        // overflows (renderer chrome like captured rows/status
+                        // needs roughly 100px beyond the square board itself).
+                        final maxBoardWidth = math
+                            .min(constraints.maxWidth - 16,
+                                math.max(280.0, constraints.maxHeight - 100))
+                            .clamp(0.0, 680.0);
+                        if (room.gameId == 'uno' && room.state != null) {
+                          // Uno spreads over the full height (seat high,
+                          // piles centred, hand low): bound it instead of
+                          // scrolling a centred, concentrated column.
+                          return Center(
                             child: SizedBox(
-                              width: maxBoardWidth,
+                              // Full width: Uno opponent hands hug (and
+                              // are cropped by) the screen edges.
+                              width: math.min(constraints.maxWidth, 680.0),
+                              height: constraints.maxHeight,
                               child: Column(
-                                mainAxisSize: MainAxisSize.min,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
-                                  if (room.isFinished)
+                                  if (room.isFinished && _endDismissed)
                                     _finishedCard(state, room, me, winnerSeat),
-                                  if (room.state != null) ...[
-                                    // Fixed-height event slot: appearing/
-                                    // disappearing text must not shift the
-                                    // board. Uno hides it (card shows it).
-                                    if (room.gameId != 'uno')
-                                      SizedBox(
-                                        height: 25,
-                                        child: room.lastEvent.isEmpty
-                                            ? null
-                                            : Text(room.lastEvent,
-                                                textAlign: TextAlign.center,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                    color: context.pal.fg(lime),
-                                                    fontSize: 13,
-                                                    fontWeight:
-                                                        FontWeight.w700)),
-                                      ),
-                                    renderer(
+                                  Expanded(
+                                    child: renderer(
                                         context, room, me.id, state.sendMove),
-                                  ],
+                                  ),
                                 ],
                               ),
                             ),
+                          );
+                        }
+                        return SingleChildScrollView(
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(
+                                minHeight: constraints.maxHeight),
+                            child: Center(
+                              child: SizedBox(
+                                width: maxBoardWidth,
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    if (room.isFinished && _endDismissed)
+                                      _finishedCard(
+                                          state, room, me, winnerSeat),
+                                    if (room.state != null) ...[
+                                      // Fixed-height event slot: appearing/
+                                      // disappearing text must not shift the
+                                      // board. Uno hides it (card shows it).
+                                      if (room.gameId != 'uno')
+                                        SizedBox(
+                                          height: 25,
+                                          child: room.lastEvent.isEmpty
+                                              ? null
+                                              : Text(room.lastEvent,
+                                                  textAlign: TextAlign.center,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                      color:
+                                                          context.pal.fg(lime),
+                                                      fontSize: 13,
+                                                      fontWeight:
+                                                          FontWeight.w700)),
+                                        ),
+                                      renderer(
+                                          context, room, me.id, state.sendMove),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
+                        );
+                      },
+                    ),
+              if (_endVisible && room.isFinished)
+                Positioned.fill(child: _gameEndOverlay(state, room, me)),
+            ]),
           ),
           _chatBar(context, state, me),
         ],
@@ -230,7 +249,277 @@ class _RoomScreenState extends State<RoomScreen> {
     );
   }
 
-  /// Finished-match card: result + Lobby + rematch (2P).
+  // ---------------------------------------------------------- game end
+
+  /// Winners of a finished match: joint list (Punchline) or single.
+  List<String> _winnerIds(Room room) {
+    final joint =
+        ((room.state?['winners'] as List?) ?? []).map((e) => '$e').toList();
+    if (joint.isNotEmpty) return joint;
+    return room.winnerId == null ? [] : [room.winnerId!];
+  }
+
+  String _endHeadline(Room room, User me) {
+    final winners = _winnerIds(room);
+    if (winners.isEmpty) return 'Draw 🤝';
+    String nameOf(String id) => id == me.id
+        ? 'You'
+        : room.seats
+                .where((s) => s.id == id)
+                .map((s) => s.displayName)
+                .firstOrNull ??
+            'Player';
+    if (winners.length == 1) {
+      return winners.first == me.id
+          ? 'You won 🏆'
+          : '${nameOf(winners.first)} won 🏆';
+    }
+    return '${winners.map(nameOf).join(' & ')} won 🏆';
+  }
+
+  /// Show the game-end overlay once the final animation settles
+  /// (animation registry + a beat), never instantly on the finished
+  /// state. Dismissed stays dismissed for this match; an opponent
+  /// rematch request reopens it. A fresh match (rematch) resets.
+  void _syncEndOverlay(Room room, User me) {
+    if (!room.isFinished) {
+      if (_endKey != null) {
+        _endKey = null;
+        _endVisible = false;
+        _endDismissed = false;
+        _endScheduled = false;
+        _endTimer?.cancel();
+      }
+      return;
+    }
+    final key =
+        '${room.code}|${room.state?['moveSeq']}|${_winnerIds(room)}|${room.lastEvent}';
+    if (key != _endKey) {
+      _endKey = key;
+      _endVisible = false;
+      _endDismissed = false;
+      _endScheduled = false;
+    }
+    if (_endDismissed &&
+        room.rematchRequestedBy != null &&
+        room.rematchRequestedBy != me.id) {
+      _endDismissed = false;
+      _endVisible = true;
+      return;
+    }
+    if (_endVisible || _endDismissed || _endScheduled) return;
+    _endScheduled = true;
+    // Post-frame: the renderer's final flight/slide registers itself
+    // during this frame's build; checking earlier would miss it.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _endKey != key) return;
+      AudioManager.instance.runAfterAnimations(() {
+        _endTimer = Timer(const Duration(milliseconds: 350), () {
+          if (mounted && _endKey == key && !_endDismissed) {
+            setState(() => _endVisible = true);
+          }
+        });
+      });
+    });
+  }
+
+  bool _showPlayVsAi(Room room, User me) {
+    if (room.seats.length > 2) return true; // rematch is 2P-only
+    final other = room.seats.where((s) => s.id != me.id).firstOrNull;
+    return other != null &&
+        !other.bot &&
+        (room.rematchDeclinedBy == other.id ||
+            room.rematchLeft.contains(other.id));
+  }
+
+  void _playVsAi(AppState state, Room room) {
+    AudioManager.instance.play(AudioEvent.buttonTap);
+    final gameId = room.gameId;
+    final size = room.seats.length;
+    final rounds = (room.state?['totalRounds'] as num?)?.toInt() ?? 0;
+    state.leaveRoom();
+    state.createRoom(gameId, vsBot: true, roomSize: size, rounds: rounds);
+  }
+
+  /// Generic game-end overlay for every game: dimmed board, centred
+  /// card, ✕ dismisses to the finished board (compact card keeps the
+  /// same actions reachable). Punchline avatars sort by final
+  /// standings with their score; ✕ reveals its detailed FINAL
+  /// rankings underneath.
+  Widget _gameEndOverlay(AppState state, Room room, User me) {
+    final winners = _winnerIds(room).toSet();
+    final standings = <String, int>{
+      for (final r in ((room.state?['standings'] as List?) ?? []))
+        '${(r as Map)['playerId']}': ((r)['score'] as num?)?.toInt() ?? 0
+    };
+    final seats = [...room.seats];
+    if (room.gameId == 'punchline' && standings.isNotEmpty) {
+      seats.sort(
+          (a, b) => (standings[b.id] ?? 0).compareTo(standings[a.id] ?? 0));
+    }
+    return GestureDetector(
+      key: const ValueKey('game-end-overlay'),
+      onTap: _dismissEndOverlay,
+      child: Container(
+        color: Colors.black.withValues(alpha: 0.55),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.all(20),
+        child: GestureDetector(
+          onTap: () {}, // card taps don't dismiss
+          child: TweenAnimationBuilder<double>(
+            tween: Tween(begin: 0, end: 1),
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutBack,
+            builder: (_, t, child) => Opacity(
+              opacity: t.clamp(0.0, 1.0),
+              child: Transform.scale(scale: 0.92 + 0.08 * t, child: child),
+            ),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 348),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                decoration: BoxDecoration(
+                  color: context.pal.panel,
+                  borderRadius: BorderRadius.circular(28),
+                  boxShadow: const [
+                    BoxShadow(color: Color(0x66000000), blurRadius: 24)
+                  ],
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: IconButton(
+                        key: const ValueKey('game-end-close'),
+                        icon: const Icon(Icons.close_rounded),
+                        tooltip: 'Close',
+                        onPressed: _dismissEndOverlay,
+                      ),
+                    ),
+                    Text(_endHeadline(room, me),
+                        key: const ValueKey('game-end-headline'),
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w900,
+                            color: context.pal.ink)),
+                    const SizedBox(height: 18),
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      spacing: 14,
+                      runSpacing: 14,
+                      children: [
+                        for (final seat in seats)
+                          _endSeat(seat, winners.contains(seat.id),
+                              standings[seat.id]),
+                      ],
+                    ),
+                    const SizedBox(height: 18),
+                    if (room.seats.length == 2) _rematchArea(state, room, me),
+                    if (_showPlayVsAi(room, me)) ...[
+                      const SizedBox(height: 10),
+                      FilledButton(
+                        key: const ValueKey('game-end-play-ai'),
+                        onPressed: () => _playVsAi(state, room),
+                        style: FilledButton.styleFrom(
+                            backgroundColor: lime,
+                            foregroundColor: Colors.black),
+                        child: const Text('▶ Play vs AI'),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    OutlinedButton(
+                      key: const ValueKey('game-end-leave'),
+                      onPressed: () {
+                        state.leaveRoom();
+                        widget.onLeave();
+                      },
+                      child: const Text('Leave'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _dismissEndOverlay() {
+    if (!_endVisible) return;
+    setState(() {
+      _endVisible = false;
+      _endDismissed = true;
+    });
+  }
+
+  /// One player in the end card: crown + lime ring for winners,
+  /// points earned this match (+100 winner / +10 other humans,
+  /// mirroring the backend reward; bots earn none) and career wins.
+  Widget _endSeat(Seat seat, bool won, int? punchlineScore) {
+    return SizedBox(
+      width: 74,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Stack(
+            clipBehavior: Clip.none,
+            alignment: Alignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                      color: won ? lime : Colors.transparent, width: 3),
+                  boxShadow: won
+                      ? [
+                          BoxShadow(
+                              color: lime.withValues(alpha: 0.55),
+                              blurRadius: 14)
+                        ]
+                      : null,
+                ),
+                child: avatar(seat.displayName, seat.avatarColor, radius: 26),
+              ),
+              if (won)
+                const Positioned(
+                    top: -16,
+                    child: Text('👑', style: TextStyle(fontSize: 20))),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(seat.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: won ? FontWeight.w900 : FontWeight.w700,
+                  color: context.pal.ink)),
+          if (punchlineScore != null)
+            Text('⭐ $punchlineScore',
+                style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w900,
+                    color: context.pal.fg(pink))),
+          Text(seat.bot ? '🤖' : (won ? '+100 ⭐' : '+10 ⭐'),
+              style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w900,
+                  color: won ? context.pal.fg(lime) : context.pal.muted)),
+          if (!seat.bot)
+            Text('${seat.wins} wins',
+                style: TextStyle(fontSize: 11, color: context.pal.muted)),
+        ],
+      ),
+    );
+  }
+
+  /// Compact finished-match card shown after the end overlay is
+  /// dismissed: result + Lobby + rematch (2P) / Play vs AI.
   Widget _finishedCard(AppState state, Room room, User me, Seat? winnerSeat) {
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -242,13 +531,7 @@ class _RoomScreenState extends State<RoomScreen> {
             Row(children: [
               Expanded(
                 child: Text(
-                  winnerSeat == null
-                      ? ((room.state?['winners'] as List?)?.isNotEmpty == true
-                          ? '🎉🏆 Joint winners!'
-                          : '🤝 It\'s a draw!')
-                      : winnerSeat.id == me.id
-                          ? '🎉🏆 You win! +100 ⭐'
-                          : '🏆 ${winnerSeat.displayName} wins',
+                  _endHeadline(room, me),
                   style: TextStyle(
                       fontSize: 17,
                       fontWeight: FontWeight.w900,
@@ -264,6 +547,19 @@ class _RoomScreenState extends State<RoomScreen> {
               ),
             ]),
             if (room.seats.length == 2) _rematchArea(state, room, me),
+            if (_showPlayVsAi(room, me))
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Center(
+                  child: FilledButton(
+                    key: const ValueKey('game-end-play-ai'),
+                    onPressed: () => _playVsAi(state, room),
+                    style: FilledButton.styleFrom(
+                        backgroundColor: lime, foregroundColor: Colors.black),
+                    child: const Text('▶ Play vs AI'),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

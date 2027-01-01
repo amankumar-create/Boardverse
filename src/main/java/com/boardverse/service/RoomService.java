@@ -404,6 +404,7 @@ public class RoomService {
         view.put("seats", room.seats.stream().map(s -> Map.of(
                 "id", s.id(), "displayName", s.displayName(), "bot", s.bot(),
                 "avatarColor", s.avatarColor(),
+                "wins", s.bot() ? 0 : social.winsOf(s.id()),
                 "online", s.bot() || presence.isOnline(s.id()))).toList());
         view.put("state", registry.require(room.gameId).publicState(room.state, viewerId));
         view.put("rematchRequestedBy", room.rematchRequestedBy);

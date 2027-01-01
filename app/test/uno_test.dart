@@ -105,6 +105,16 @@ Future<void> pump(WidgetTester tester, Room room,
   await tester.pump(const Duration(milliseconds: 100));
 }
 
+/// Plain count number near a player's avatar (UNO! pill text at 1).
+String countOf(WidgetTester tester, String playerId) {
+  final finder = find.byKey(ValueKey('uno-count-$playerId'));
+  final widget = tester.widget(finder);
+  if (widget is Text) return widget.data!;
+  return tester
+      .widget<Text>(find.descendant(of: finder, matching: find.byType(Text)))
+      .data!;
+}
+
 void main() {
   testWidgets('table: opponents, counts, UNO badge, piles, hand fan',
       (tester) async {
@@ -112,11 +122,12 @@ void main() {
     expect(find.text('Priya'), findsOneWidget);
     expect(find.text('BoardBot 🤖'), findsOneWidget);
     expect(find.text('UNO!'), findsOneWidget); // Priya at 1 card
-    expect(find.text('🃏 7'), findsWidgets);
+    expect(countOf(tester, 'bot-uno-0'), '7'); // plain count number
+    expect(countOf(tester, '1'), '7');
     expect(find.byKey(const ValueKey('uno-draw-pile')), findsOneWidget);
     expect(find.byKey(const ValueKey('uno-discard-top')), findsOneWidget);
     expect(find.byKey(const ValueKey('uno-active-color')), findsNothing);
-    expect(find.byKey(const ValueKey('uno-direction')), findsNothing);
+    expect(find.byKey(const ValueKey('uno-direction-1')), findsOneWidget);
     expect(find.text('Your turn'), findsOneWidget);
     for (final id in ['a', 'b', 'c', 'd']) {
       expect(find.byKey(ValueKey('uno-card-$id')), findsOneWidget);
@@ -124,17 +135,18 @@ void main() {
     // No desk boundary/blob: piles sit in open space (plain SizedBox).
     expect(
         tester.widget(find.byKey(const ValueKey('uno-desk'))), isA<SizedBox>());
-    // Identity below cards, both sides: opponent backs -> name,
-    // my hand -> identity row.
+    // Side seat: compact identity inside the edge, backs below it
+    // along the edge; my hand -> identity row underneath.
     expect(
-        tester
+        tester.getRect(find.text('Priya')).bottom,
+        lessThanOrEqualTo(tester
             .getRect(find.byKey(const ValueKey('uno-opponent-backs-2')))
-            .bottom,
-        lessThanOrEqualTo(tester.getRect(find.text('Priya')).top));
+            .top));
     expect(
         tester.getRect(find.byKey(const ValueKey('uno-card-b'))).bottom,
-        lessThanOrEqualTo(
-            tester.getRect(find.byKey(const ValueKey('uno-my-identity'))).top));
+        lessThan(
+            tester.getRect(find.byKey(const ValueKey('uno-my-identity'))).top +
+                1));
     expect(find.text('Aman'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -381,7 +393,7 @@ void main() {
       ..['handCounts'] = {'1': 4, '2': 5, 'bot-uno-0': 7}
       ..['unoPlayerIds'] = <String>[];
     await pump(tester, roomWith(start), (_) {});
-    expect(find.text('🃏 4'), findsOneWidget); // my badge
+    expect(countOf(tester, '1'), '4'); // my count
     final next = baseState(turn: 1) // Priya +2s me, bot's turn next
       ..['moveSeq'] = 4
       ..['discardTop'] = card('p', 'red', 'draw2', -1)
@@ -408,19 +420,19 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const ValueKey('uno-flight-0')), findsOneWidget);
     expect(find.byKey(const ValueKey('uno-flight-1')), findsNothing);
-    expect(find.text('🃏 4'), findsNWidgets(2)); // Priya 4 + me still 4
-    expect(find.text('🃏 6'), findsNothing);
+    expect(countOf(tester, '2'), '4');
+    expect(countOf(tester, '1'), '4'); // not yet incremented
     // First penalty flight starts staggered after the throw.
     await tester.pump(const Duration(milliseconds: 500));
     expect(find.byKey(const ValueKey('uno-flight-1')), findsOneWidget);
     expect(find.byKey(const ValueKey('uno-flight-2')), findsNothing);
     // First lands (~1150ms): count 5, second still flying.
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.text('🃏 5'), findsOneWidget);
+    expect(countOf(tester, '1'), '5');
     expect(find.byKey(const ValueKey('uno-flight-2')), findsOneWidget);
     // Second lands: count 6, sequence done.
     await tester.pump(const Duration(milliseconds: 600));
-    expect(find.text('🃏 6'), findsOneWidget);
+    expect(countOf(tester, '1'), '6');
     expect(find.byKey(const ValueKey('uno-flight-2')), findsNothing);
     await tester.pump(const Duration(milliseconds: 500)); // reveals flip
     expect(tester.takeException(), isNull);
@@ -448,12 +460,12 @@ void main() {
       ..['playableCardIds'] = <String>[];
     await pump(tester, roomWith(next, players: 4), (_) {});
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('🃏 3'), findsOneWidget); // bot badge, not yet 7
+    expect(countOf(tester, 'bot-uno-0'), '3'); // not yet 7
     // Landings at ~1150/1450/1750/2050ms.
     await tester.pump(const Duration(milliseconds: 1100));
-    expect(find.text('🃏 4'), findsWidgets);
+    expect(countOf(tester, 'bot-uno-0'), '4');
     await tester.pump(const Duration(milliseconds: 1000));
-    expect(find.text('🃏 7'), findsWidgets);
+    expect(countOf(tester, 'bot-uno-0'), '7');
     expect(find.byKey(const ValueKey('uno-flight-4')), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -478,15 +490,15 @@ void main() {
     await pump(tester, room, (_) {});
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byKey(const ValueKey('uno-flight-0')), findsOneWidget);
-    expect(find.text('🃏 5'), findsOneWidget); // Priya not yet +2
+    expect(countOf(tester, '2'), '5'); // Priya not yet +2
     await tester.pump(const Duration(milliseconds: 1100));
-    expect(find.text('🃏 6'), findsOneWidget); // first landed
+    expect(countOf(tester, '2'), '6'); // first landed
     // Server confirms same moveSeq mid-sequence: no restart.
     final confirmed = Map<String, dynamic>.from(room.state!)
       ..remove('optimistic');
     await pump(tester, room.copyWithState(confirmed), (_) {});
     await tester.pump(const Duration(milliseconds: 700));
-    expect(find.text('🃏 7'), findsWidgets); // Priya 7 (bot also 7)
+    expect(countOf(tester, '2'), '7');
     expect(find.byKey(const ValueKey('uno-flight-0')), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -506,13 +518,13 @@ void main() {
         greaterThan(desk.center.dx));
     expect(left.center.dx, lessThan(discard.center.dx));
     expect(right.center.dx, greaterThan(discard.center.dx));
-    expect((left.center.dy - desk.center.dy).abs(), lessThan(20));
-    expect((right.center.dy - desk.center.dy).abs(), lessThan(20));
+    expect((left.center.dy - desk.center.dy).abs(), lessThan(45));
+    expect((right.center.dy - desk.center.dy).abs(), lessThan(45));
     expect(
-        tester
+        tester.getRect(find.text('Priya')).bottom,
+        lessThanOrEqualTo(tester
             .getRect(find.byKey(const ValueKey('uno-opponent-backs-2')))
-            .bottom,
-        lessThanOrEqualTo(tester.getRect(find.text('Priya')).top));
+            .top));
     expect(tester.takeException(), isNull);
   });
 
@@ -532,29 +544,35 @@ void main() {
         greaterThan(desk.center.dx));
     expect(left.center.dx, lessThan(desk.center.dx));
     expect(right.center.dx, greaterThan(desk.center.dx));
-    expect((left.center.dy - desk.center.dy).abs(), lessThan(20));
-    expect((right.center.dy - desk.center.dy).abs(), lessThan(20));
+    expect((left.center.dy - desk.center.dy).abs(), lessThan(45));
+    expect((right.center.dy - desk.center.dy).abs(), lessThan(45));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('vertical spread: seat high, piles centred, hand low',
-      (tester) async {
-    // 2P at 390x844: no concentrated centre, no big empty bands.
+  testWidgets(
+      'layout v2: edge-cropped top seat, big piles upper-centre, '
+      'log + hand + identity low', (tester) async {
     await pump(tester, roomWith(baseState(players: 2), players: 2), (_) {});
     final seat = tester.getRect(find.byKey(const ValueKey('uno-seat-top')));
     final desk = tester.getRect(find.byKey(const ValueKey('uno-desk')));
+    final discard =
+        tester.getRect(find.byKey(const ValueKey('uno-discard-top')));
+    final draw = tester.getRect(find.byKey(const ValueKey('uno-draw-pile')));
+    final log = tester.getRect(find.byKey(const ValueKey('uno-action-log')));
     final identity =
         tester.getRect(find.byKey(const ValueKey('uno-my-identity')));
-    expect(seat.top, lessThan(24), reason: 'opponent near the top');
-    // Table height in this harness: 844 - 210 chrome allowance.
-    expect(identity.bottom, greaterThan(600),
-        reason: 'hand + identity near the bottom');
-    expect((desk.center.dy - identity.bottom / 2).abs(), lessThan(70),
-        reason: 'piles roughly centred vertically');
-    expect(desk.top - seat.bottom, greaterThan(60),
-        reason: 'breathing room above the piles');
-    expect(identity.top - desk.bottom, greaterThan(60),
-        reason: 'breathing room below the piles');
+    expect(seat.top, lessThan(24), reason: 'opponent hugs the top edge');
+    expect(discard.width, greaterThan(draw.width * 1.15),
+        reason: 'discard noticeably larger than draw pile');
+    expect(desk.center.dy, lessThan(identity.bottom / 2),
+        reason: 'piles upper-centre, not concentrated mid-screen');
+    expect(log.top, greaterThanOrEqualTo(desk.bottom));
+    expect(identity.top - log.bottom, greaterThan(40),
+        reason: 'breathing room between log and hand');
+    // Table height in this harness: 844 - 210 chrome allowance;
+    // identity + pill slot sit at the very bottom.
+    expect(identity.bottom, greaterThan(590));
+    expect(find.byKey(const ValueKey('uno-your-turn-pill')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -606,6 +624,125 @@ void main() {
     expect((flight.center.dx - backs.center.dx).abs(), lessThan(60));
     await tester.pump(const Duration(milliseconds: 800));
     expect(find.byKey(const ValueKey('uno-flight-0')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('edge seats: backs cropped by screen edge, identity inside',
+      (tester) async {
+    await pump(tester, roomWith(baseState()), (_) {}); // 3P L/R
+    final leftBacks =
+        tester.getRect(find.byKey(const ValueKey('uno-opponent-backs-2')));
+    final rightBacks = tester
+        .getRect(find.byKey(const ValueKey('uno-opponent-backs-bot-uno-0')));
+    // Harness pads 8px; seats are offset -18 so backs crop off-screen.
+    expect(leftBacks.left, lessThan(0));
+    expect(rightBacks.right, greaterThan(390));
+    // Names stay fully on-screen.
+    expect(tester.getRect(find.text('Priya')).left, greaterThanOrEqualTo(0));
+    expect(
+        tester.getRect(find.text('BoardBot 🤖')).right, lessThanOrEqualTo(390));
+    expect(countOf(tester, '2'), 'UNO!'); // Priya at 1
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('direction arrows flip on Reverse', (tester) async {
+    await pump(tester, roomWith(baseState()), (_) {});
+    expect(find.byKey(const ValueKey('uno-direction-1')), findsOneWidget);
+    final reversed = baseState()..['direction'] = -1;
+    await pump(tester, roomWith(reversed), (_) {});
+    await tester.pump(const Duration(milliseconds: 400)); // flip settles
+    expect(find.byKey(const ValueKey('uno-direction--1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-direction-1')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('action log: lines from transitions, capped at 3, fading',
+      (tester) async {
+    String logText(String key) =>
+        tester.widget<Text>(find.byKey(ValueKey(key))).textSpan!.toPlainText();
+    await pump(tester, roomWith(baseState(turn: 1)), (_) {});
+    expect(find.byKey(const ValueKey('uno-action-log')), findsOneWidget);
+    // Priya plays Red 7.
+    var next = baseState(turn: 2)
+      ..['moveSeq'] = 4
+      ..['discardTop'] = card('p', 'red', 'number', 7)
+      ..['lastPlayed'] = {
+        'seq': 4,
+        'playerId': '2',
+        'card': card('p', 'red', 'number', 7),
+      }
+      ..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(next), (_) {});
+    expect(logText('uno-log-4-played'), 'Priya played Red 7');
+    // Bot draws a card.
+    next = baseState(turn: 0)
+      ..['moveSeq'] = 5
+      ..['lastPlayed'] = null
+      ..['lastDraw'] = {'seq': 5, 'playerId': 'bot-uno-0', 'count': 1};
+    await pump(tester, roomWith(next), (_) {});
+    expect(logText('uno-log-5-drew'), 'BoardBot 🤖 drew a card');
+    // I play Green 5 (optimistic-style transition).
+    next = baseState(turn: 1)
+      ..['moveSeq'] = 6
+      ..['activeColor'] = 'green'
+      ..['discardTop'] = card('d', 'green', 'number', 5)
+      ..['lastPlayed'] = {
+        'seq': 6,
+        'playerId': '1',
+        'card': card('d', 'green', 'number', 5),
+      }
+      ..['lastDraw'] = null
+      ..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(next), (_) {});
+    expect(logText('uno-log-6-played'), 'You played Green 5');
+    // Priya +2s the bot: played + drew lines; oldest drops off (cap 3).
+    next = baseState(turn: 0)
+      ..['moveSeq'] = 7
+      ..['discardTop'] = card('q', 'red', 'draw2', -1)
+      ..['lastPlayed'] = {
+        'seq': 7,
+        'playerId': '2',
+        'card': card('q', 'red', 'draw2', -1),
+      }
+      ..['lastDraw'] = {'seq': 7, 'playerId': 'bot-uno-0', 'count': 2}
+      ..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(next), (_) {});
+    await tester.pump(const Duration(milliseconds: 1600)); // flights settle
+    expect(logText('uno-log-7-played'), 'Priya played Red +2');
+    expect(logText('uno-log-7-drew'), 'BoardBot 🤖 drew 2 cards');
+    expect(find.byKey(const ValueKey('uno-log-4-played')), findsNothing,
+        reason: 'only last 3 lines shown');
+    // Fading: newest full opacity, older lines faded.
+    double opacityOf(String key) => tester
+        .widget<Opacity>(find.ancestor(
+            of: find.byKey(ValueKey(key)), matching: find.byType(Opacity)))
+        .opacity;
+    expect(opacityOf('uno-log-7-drew'), 1);
+    expect(opacityOf('uno-log-7-played'), 0.55);
+    expect(opacityOf('uno-log-6-played'), 0.35);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('your-turn pill: fixed slot, no shift when turn passes',
+      (tester) async {
+    double pillOpacity() => tester
+        .widget<AnimatedOpacity>(find.ancestor(
+            of: find.byKey(const ValueKey('uno-your-turn-pill')),
+            matching: find.byType(AnimatedOpacity)))
+        .opacity;
+    await pump(tester, roomWith(baseState()), (_) {}); // my turn
+    expect(find.text('Your turn'), findsOneWidget);
+    expect(pillOpacity(), 1);
+    final identityMine =
+        tester.getRect(find.byKey(const ValueKey('uno-my-identity')));
+    final deskMine = tester.getRect(find.byKey(const ValueKey('uno-desk')));
+    final opp = baseState(turn: 1)..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(opp), (_) {});
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(pillOpacity(), 0);
+    expect(tester.getRect(find.byKey(const ValueKey('uno-my-identity'))),
+        identityMine);
+    expect(tester.getRect(find.byKey(const ValueKey('uno-desk'))), deskMine);
     expect(tester.takeException(), isNull);
   });
 }

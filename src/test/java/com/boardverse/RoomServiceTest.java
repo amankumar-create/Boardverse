@@ -26,6 +26,8 @@ class RoomServiceTest {
         int recorded;
         CountingSocial() { super(null, null, null, null, null); }
         @Override
+        public int winsOf(String playerId) { return 5; }
+        @Override
         public Map<String, Object> recordMatchResult(
                 String gameName, List<String> humanPlayerIds, List<String> winnerIds) {
             recorded++;
@@ -87,6 +89,9 @@ class RoomServiceTest {
         assertEquals("PLAYING", roomViewStatus(svc, room));
         assertEquals(4, seats(svc, room).size());
         assertEquals(3, seats(svc, room).stream().filter(s -> (Boolean) s.get("bot")).count());
+        // Game-end overlay: career wins on human seats, 0 on bots.
+        assertEquals(5, seats(svc, room).get(0).get("wins"));
+        assertEquals(0, seats(svc, room).get(1).get("wins"));
         assertEquals(4, svc.roomView(room).get("maxPlayers"));
     }
 

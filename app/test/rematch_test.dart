@@ -59,18 +59,20 @@ void _phone(WidgetTester tester) {
 }
 
 void main() {
-  testWidgets('finished 2P: Rematch button beside Lobby', (tester) async {
+  testWidgets('finished 2P: end overlay with Rematch + Leave', (tester) async {
     _phone(tester);
     await tester.pumpWidget(_app(_finishedState()));
-    expect(find.text('🎉🏆 You win! +100 ⭐'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 700)); // end overlay
+    expect(find.text('You won 🏆'), findsOneWidget);
     expect(find.text('🔁 Rematch'), findsOneWidget);
-    expect(find.text('🏠 Lobby'), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-end-leave')), findsOneWidget);
   });
 
   testWidgets('opponent asked: Accept/Decline prompt, no Rematch button',
       (tester) async {
     _phone(tester);
     await tester.pumpWidget(_app(_finishedState(requestedBy: '2')));
+    await tester.pump(const Duration(milliseconds: 700));
     expect(find.text('🔁 Priya wants a rematch!'), findsOneWidget);
     expect(find.text('✅ Accept'), findsOneWidget);
     expect(find.text('✕ Decline'), findsOneWidget);
@@ -80,6 +82,7 @@ void main() {
   testWidgets('I asked: waiting state with cancel', (tester) async {
     _phone(tester);
     await tester.pumpWidget(_app(_finishedState(requestedBy: '1')));
+    await tester.pump(const Duration(milliseconds: 700));
     expect(find.text('⏳ Waiting for Priya…'), findsOneWidget);
     expect(find.text('✕ Cancel'), findsOneWidget);
     expect(find.text('🔁 Rematch'), findsNothing);
@@ -88,11 +91,13 @@ void main() {
   testWidgets('declined and left states disable rematch', (tester) async {
     _phone(tester);
     await tester.pumpWidget(_app(_finishedState(declinedBy: '2')));
+    await tester.pump(const Duration(milliseconds: 700));
     expect(find.text('🙅 Priya declined the rematch'), findsOneWidget);
     expect(find.text('🔁 Rematch'), findsNothing);
 
-    await tester.pumpWidget(
-        _app(_finishedState(requestedBy: '1', left: ['2'])));
+    await tester
+        .pumpWidget(_app(_finishedState(requestedBy: '1', left: ['2'])));
+    await tester.pump(const Duration(milliseconds: 700));
     expect(find.text('👋 Priya left'), findsOneWidget);
     expect(find.text('🔁 Rematch'), findsNothing);
   });
@@ -101,8 +106,14 @@ void main() {
     _phone(tester);
     await tester.pumpWidget(_app(_finishedState(seats: const [
       {'id': '1', 'displayName': 'aman69', 'bot': false, 'online': true},
-      {'id': 'bot-X-0', 'displayName': 'BoardBot 🤖', 'bot': true, 'online': true},
+      {
+        'id': 'bot-X-0',
+        'displayName': 'BoardBot 🤖',
+        'bot': true,
+        'online': true
+      },
     ])));
+    await tester.pump(const Duration(milliseconds: 700));
     expect(find.text('🔁 Rematch'), findsOneWidget);
   });
 
@@ -113,7 +124,9 @@ void main() {
       {'id': '2', 'displayName': 'Priya', 'bot': false, 'online': true},
       {'id': '3', 'displayName': 'Rohan', 'bot': false, 'online': true},
     ])));
+    await tester.pump(const Duration(milliseconds: 700));
     expect(find.text('🔁 Rematch'), findsNothing);
-    expect(find.text('🏠 Lobby'), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-end-play-ai')), findsOneWidget);
+    expect(find.byKey(const ValueKey('game-end-leave')), findsOneWidget);
   });
 }
