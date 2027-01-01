@@ -101,8 +101,7 @@ class _RoomScreenState extends State<RoomScreen> {
                 child: const Row(mainAxisSize: MainAxisSize.min, children: [
                   Icon(Icons.arrow_back_rounded, size: 18),
                   SizedBox(width: 6),
-                  Text('Back',
-                      style: TextStyle(fontWeight: FontWeight.w900)),
+                  Text('Back', style: TextStyle(fontWeight: FontWeight.w900)),
                 ]),
               ),
             ),
@@ -196,8 +195,8 @@ class _RoomScreenState extends State<RoomScreen> {
                                                       fontSize: 17,
                                                       fontWeight:
                                                           FontWeight.w900,
-                                                      color: context.pal
-                                                          .fg(lime)),
+                                                      color:
+                                                          context.pal.fg(lime)),
                                                 ),
                                               ),
                                               FilledButton(
@@ -215,18 +214,23 @@ class _RoomScreenState extends State<RoomScreen> {
                                       ),
                                     ),
                                   if (room.state != null) ...[
-                                    if (room.lastEvent.isNotEmpty)
-                                      Padding(
-                                        padding:
-                                            const EdgeInsets.only(bottom: 6),
-                                        child: Text(room.lastEvent,
-                                            textAlign: TextAlign.center,
-                                            maxLines: 1,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
-                                                color: context.pal.fg(lime),
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w700)),
+                                    // Fixed-height event slot: appearing/
+                                    // disappearing text must not shift the
+                                    // board. Uno hides it (card shows it).
+                                    if (room.gameId != 'uno')
+                                      SizedBox(
+                                        height: 25,
+                                        child: room.lastEvent.isEmpty
+                                            ? null
+                                            : Text(room.lastEvent,
+                                                textAlign: TextAlign.center,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                    color: context.pal.fg(lime),
+                                                    fontSize: 13,
+                                                    fontWeight:
+                                                        FontWeight.w700)),
                                       ),
                                     renderer(
                                         context, room, me.id, state.sendMove),
@@ -320,8 +324,8 @@ class _RoomScreenState extends State<RoomScreen> {
   /// Accept/Decline prompt; they declined or left -> muted note.
   /// Vs a bot the tap restarts instantly (server auto-accepts).
   Widget _rematchArea(AppState state, Room room, User me) {
-    final other = room.seats.firstWhere((s) => s.id != me.id,
-        orElse: () => room.seats.first);
+    final other = room.seats
+        .firstWhere((s) => s.id != me.id, orElse: () => room.seats.first);
     final accent = gameAccent(room.gameId);
     Widget note(String text) => Padding(
           padding: const EdgeInsets.only(top: 10),

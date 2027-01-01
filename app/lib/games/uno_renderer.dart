@@ -62,7 +62,13 @@ class UnoCard {
       };
 
   int get sortKey {
-    const colorOrder = {'red': 0, 'yellow': 1, 'green': 2, 'blue': 3, 'wild': 4};
+    const colorOrder = {
+      'red': 0,
+      'yellow': 1,
+      'green': 2,
+      'blue': 3,
+      'wild': 4
+    };
     const typeOrder = {
       'number': 0,
       'skip': 1,
@@ -102,8 +108,8 @@ class _CardFacePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    final rect = RRect.fromRectAndRadius(
-        Offset.zero & size, Radius.circular(w * 0.14));
+    final rect =
+        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * 0.14));
     // White border card, colour field inset.
     canvas.drawRRect(rect, Paint()..color = Colors.white);
     canvas.drawRRect(
@@ -125,19 +131,23 @@ class _CardFacePainter extends CustomPainter {
     canvas.save();
     canvas.translate(w / 2, h / 2);
     canvas.rotate(-0.6);
-    final oval = Rect.fromCenter(
-        center: Offset.zero, width: w * 1.25, height: h * 0.62);
+    final oval =
+        Rect.fromCenter(center: Offset.zero, width: w * 1.25, height: h * 0.62);
     if (card.isWild) {
       // Four-colour oval, quadrant arcs.
-      final cols = [unoColors['red']!, unoColors['blue']!,
-          unoColors['yellow']!, unoColors['green']!];
+      final cols = [
+        unoColors['red']!,
+        unoColors['blue']!,
+        unoColors['yellow']!,
+        unoColors['green']!
+      ];
       for (var i = 0; i < 4; i++) {
-        canvas.drawArc(oval, i * math.pi / 2, math.pi / 2, true,
-            Paint()..color = cols[i]);
+        canvas.drawArc(
+            oval, i * math.pi / 2, math.pi / 2, true, Paint()..color = cols[i]);
       }
     } else {
-      canvas.drawOval(oval,
-          Paint()..color = Colors.white.withValues(alpha: 0.28));
+      canvas.drawOval(
+          oval, Paint()..color = Colors.white.withValues(alpha: 0.28));
     }
     canvas.restore();
     canvas.restore();
@@ -155,8 +165,8 @@ class _CardFacePainter extends CustomPainter {
     canvas.restore();
   }
 
-  void _glyph(Canvas canvas, String text, Offset center, double fontSize,
-      Color color,
+  void _glyph(
+      Canvas canvas, String text, Offset center, double fontSize, Color color,
       {bool shadow = false}) {
     final tp = TextPainter(
       text: TextSpan(
@@ -166,7 +176,12 @@ class _CardFacePainter extends CustomPainter {
           fontWeight: FontWeight.w900,
           color: color,
           shadows: shadow
-              ? const [Shadow(color: Color(0x66000000), offset: Offset(1.5, 2), blurRadius: 2)]
+              ? const [
+                  Shadow(
+                      color: Color(0x66000000),
+                      offset: Offset(1.5, 2),
+                      blurRadius: 2)
+                ]
               : null,
         ),
       ),
@@ -200,8 +215,8 @@ class _CardBackPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width, h = size.height;
-    final rect = RRect.fromRectAndRadius(
-        Offset.zero & size, Radius.circular(w * 0.14));
+    final rect =
+        RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(w * 0.14));
     canvas.drawRRect(rect, Paint()..color = Colors.white);
     final inner = RRect.fromRectAndRadius(
         Rect.fromLTWH(w * 0.07, h * 0.05, w * 0.86, h * 0.90),
@@ -249,8 +264,7 @@ class _UnoView extends StatefulWidget {
   State<_UnoView> createState() => _UnoViewState();
 }
 
-class _UnoViewState extends State<_UnoView>
-    with TickerProviderStateMixin {
+class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   late final AnimationController _pulse;
   late final AnimationController _fly;
   int _seenSeq = -1;
@@ -278,8 +292,7 @@ class _UnoViewState extends State<_UnoView>
   /// isn't laid out (yet/anymore).
   Rect? _rectOf(GlobalKey key) {
     final box = key.currentContext?.findRenderObject() as RenderBox?;
-    final stack =
-        _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    final stack = _stackKey.currentContext?.findRenderObject() as RenderBox?;
     if (box == null || stack == null || !box.hasSize) return null;
     return box.localToGlobal(Offset.zero, ancestor: stack) & box.size;
   }
@@ -339,16 +352,14 @@ class _UnoViewState extends State<_UnoView>
       // to the server's value): never replay the flight. If it was a
       // draw, hold the revealed card back until the card-back flight
       // lands, then flip it in.
-      final wasOptimisticDraw =
-          old.room.state?['optimisticDraw'] == true;
+      final wasOptimisticDraw = old.room.state?['optimisticDraw'] == true;
       if (wasOptimisticDraw && state['optimisticDraw'] != true) {
         final drawnId = state['myDrawnCardId'] as String?;
         final oldIds = ((old.room.state?['myHand'] as List?) ?? [])
             .map((e) => '${(e as Map)['id']}')
             .toSet();
         final newCard = myHand.where((c) => !oldIds.contains(c.id));
-        final revealId =
-            drawnId ?? (newCard.isEmpty ? null : newCard.first.id);
+        final revealId = drawnId ?? (newCard.isEmpty ? null : newCard.first.id);
         if (revealId != null) {
           if (_flight != null && _fly.isAnimating) {
             _hiddenCardId = revealId;
@@ -376,7 +387,18 @@ class _UnoViewState extends State<_UnoView>
           _cardSized(_rectOf(_handKey), 62);
       final to = _rectOf(_discardKey);
       if (from != null && to != null) {
-        _startFlight(_Flight(card: card, from: from, to: to, toDiscard: true));
+        // Keep the PREVIOUS discard visible underneath while the new
+        // card flies in (optimistic state already swapped discardTop,
+        // which used to make the old top vanish mid-throw).
+        final prevJson = old.room.state?['discardTop'] as Map?;
+        _startFlight(_Flight(
+            card: card,
+            from: from,
+            to: to,
+            toDiscard: true,
+            previousDiscard: prevJson == null
+                ? null
+                : UnoCard.fromJson(Map<String, dynamic>.from(prevJson))));
       }
       _tapRect = null;
     } else if (drew != null &&
@@ -448,7 +470,6 @@ class _UnoViewState extends State<_UnoView>
       ((state['playableCardIds'] as List?) ?? []).map((e) => '$e').toSet();
 
   String get activeColor => state['activeColor'] as String? ?? 'red';
-  int get direction => (state['direction'] as num?)?.toInt() ?? 1;
   bool get awaitingDecision => state['awaitingDrawDecision'] == true && myTurn;
   bool get pendingDraw => state['optimisticDraw'] == true;
 
@@ -469,7 +490,7 @@ class _UnoViewState extends State<_UnoView>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               _opponentsRow(width),
-              const SizedBox(height: 8),
+              _statusSlot(),
               _centreTable(top),
               const SizedBox(height: 6),
               _myHeader(),
@@ -517,27 +538,29 @@ class _UnoViewState extends State<_UnoView>
 
   Widget _opponentsRow(double width) {
     final opps = opponents;
-    if (opps.isEmpty) return const SizedBox(height: 8);
+    if (opps.isEmpty) return const SizedBox(height: 88);
     // 2P: centred. 3P: corners. 4P: left / top-centre / right thirds.
-    return Row(
-      mainAxisAlignment: opps.length == 1
-          ? MainAxisAlignment.center
-          : MainAxisAlignment.spaceBetween,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        for (final seat in opps)
-          SizedBox(
-            width: opps.length == 1 ? width * 0.5 : width / opps.length,
-            child: _opponentSeat(seat),
-          ),
-      ],
-    );
+    return SizedBox(
+        height: 88,
+        child: Row(
+          mainAxisAlignment: opps.length == 1
+              ? MainAxisAlignment.center
+              : MainAxisAlignment.spaceBetween,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final seat in opps)
+              SizedBox(
+                width: opps.length == 1 ? width * 0.5 : width / opps.length,
+                child: _opponentSeat(seat),
+              ),
+          ],
+        ));
   }
 
   Widget _opponentSeat(Seat seat) {
     final count = handCounts[seat.id] ?? 0;
-    final active = widget.room.currentPlayerId == seat.id &&
-        widget.room.isPlaying;
+    final active =
+        widget.room.currentPlayerId == seat.id && widget.room.isPlaying;
     final shownBacks = math.min(count, 7);
     return Column(
       key: _seatKey(seat.id),
@@ -558,7 +581,8 @@ class _UnoViewState extends State<_UnoView>
                   ),
                 ),
               if (count == 0)
-                Text('🏆', style: TextStyle(fontSize: 22, color: context.pal.ink)),
+                Text('🏆',
+                    style: TextStyle(fontSize: 22, color: context.pal.ink)),
             ],
           ),
         ),
@@ -567,7 +591,8 @@ class _UnoViewState extends State<_UnoView>
           mainAxisAlignment: MainAxisAlignment.center,
           mainAxisSize: MainAxisSize.min,
           children: [
-            _turnRing(active, avatar(seat.displayName, seat.avatarColor, radius: 15)),
+            _turnRing(active,
+                avatar(seat.displayName, seat.avatarColor, radius: 15), 15),
             const SizedBox(width: 5),
             Flexible(
               child: Text(seat.displayName,
@@ -576,9 +601,7 @@ class _UnoViewState extends State<_UnoView>
                   style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: active ? FontWeight.w900 : FontWeight.w700,
-                      color: active
-                          ? context.pal.fg(lime)
-                          : context.pal.ink)),
+                      color: active ? context.pal.fg(lime) : context.pal.ink)),
             ),
             const SizedBox(width: 5),
             _countBadge(count, uno: unoIds.contains(seat.id)),
@@ -588,32 +611,45 @@ class _UnoViewState extends State<_UnoView>
     );
   }
 
-  Widget _turnRing(bool active, Widget child) {
-    if (!active) return child;
-    return AnimatedBuilder(
-      animation: _pulse,
-      builder: (_, child) => Container(
-        padding: const EdgeInsets.all(2.5),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(
-              color: lime.withValues(alpha: 0.55 + _pulse.value * 0.45),
-              width: 2.5),
-          boxShadow: [
-            BoxShadow(
-                color: lime.withValues(alpha: 0.35 + _pulse.value * 0.3),
-                blurRadius: 10 + _pulse.value * 8)
-          ],
+  /// Fixed-size ring slot: same box whether the ring is lit or not,
+  /// so the desk never shifts when the turn changes.
+  Widget _turnRing(bool active, Widget child, double radius) {
+    final size = radius * 2 + 10;
+    return SizedBox(
+      width: size,
+      height: size,
+      child: AnimatedBuilder(
+        animation: _pulse,
+        builder: (_, child) => Container(
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            border: Border.all(
+                color: active
+                    ? lime.withValues(alpha: 0.55 + _pulse.value * 0.45)
+                    : Colors.transparent,
+                width: 2.5),
+            boxShadow: active
+                ? [
+                    BoxShadow(
+                        color:
+                            lime.withValues(alpha: 0.35 + _pulse.value * 0.3),
+                        blurRadius: 10 + _pulse.value * 8)
+                  ]
+                : null,
+          ),
+          alignment: Alignment.center,
+          child: child,
         ),
         child: child,
       ),
-      child: child,
     );
   }
 
   Widget _countBadge(int count, {bool uno = false}) {
     return Container(
       key: ValueKey('uno-count-$count-${uno ? 'uno' : ''}'),
+      constraints: const BoxConstraints(minWidth: 46, minHeight: 20),
+      alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
         color: uno ? danger : context.pal.panel2,
@@ -629,66 +665,83 @@ class _UnoViewState extends State<_UnoView>
 
   // -------------------------------------------------------------- centre
 
+  /// One small status line in a fixed-height slot above the desk.
+  /// Pass lives here too (overlay, right) so nothing ever shifts.
+  Widget _statusSlot() {
+    final mustDraw =
+        myTurn && !awaitingDecision && !pendingDraw && playableIds.isEmpty;
+    final currentSeat = widget.room.currentPlayerId == null
+        ? null
+        : seatOf(widget.room.currentPlayerId!);
+    final status = widget.room.isFinished
+        ? (state['finalScore'] != null ? '🏆 +${state['finalScore']} pts' : '')
+        : pendingDraw
+            ? 'Drawing…'
+            : awaitingDecision
+                ? 'Play it or pass'
+                : myTurn
+                    ? (mustDraw ? 'No match — draw!' : 'Your turn')
+                    : '${currentSeat?.displayName ?? '…'}…';
+    return SizedBox(
+      height: 38,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Text(status,
+              key: const ValueKey('uno-status'),
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w900,
+                  color: myTurn ? context.pal.fg(lime) : context.pal.muted)),
+          if (awaitingDecision)
+            Positioned(
+              right: 4,
+              child: FilledButton(
+                key: const ValueKey('uno-pass'),
+                onPressed: () => widget.sendMove({'action': 'pass'}),
+                style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8)),
+                child: const Text('Pass'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  /// Desk = draw pile + discard pile only. Active colour is the desk
+  /// tint/glow; no direction/colour buttons. Fixed height.
   Widget _centreTable(UnoCard? top) {
     final accent = unoColors[activeColor] ?? lime;
     final mustDraw =
         myTurn && !awaitingDecision && !pendingDraw && playableIds.isEmpty;
     final canDraw = myTurn && !awaitingDecision && !pendingDraw;
-    final currentSeat = widget.room.currentPlayerId == null
-        ? null
-        : seatOf(widget.room.currentPlayerId!);
-    final status = widget.room.isFinished
-        ? (state['finalScore'] != null
-            ? '🏆 +${state['finalScore']} pts'
-            : '')
-        : pendingDraw
-            ? 'Drawing…'
-            : awaitingDecision
-                ? 'Play it or pass'
-            : myTurn
-                ? (mustDraw ? 'No match — draw!' : 'Your turn')
-                : '${currentSeat?.displayName ?? '…'}…';
+    final flyingIn = (_flight?.toDiscard ?? false) ? _flight : null;
+    // During a throw, the previous top stays visible underneath.
+    final shownTop = flyingIn?.previousDiscard ?? top;
+    final shownTilt = flyingIn?.previousDiscard != null
+        ? (((moveSeq - 1) % 5) - 2) * 0.045
+        : ((moveSeq % 5) - 2) * 0.045;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      key: const ValueKey('uno-desk'),
+      height: 116,
       decoration: BoxDecoration(
-        // Felt blob tinted by the active colour.
         color: Color.alphaBlend(
             accent.withValues(alpha: context.pal.light ? 0.16 : 0.20),
             context.pal.panel),
         borderRadius: BorderRadius.circular(32),
         border: Border.all(color: accent.withValues(alpha: 0.55), width: 2),
+        boxShadow: [
+          BoxShadow(color: accent.withValues(alpha: 0.25), blurRadius: 18)
+        ],
       ),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          // Direction + active colour.
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(direction >= 0 ? '↻' : '↺',
-                  key: const ValueKey('uno-direction'),
-                  style: TextStyle(
-                      fontSize: 26,
-                      fontWeight: FontWeight.w900,
-                      color: context.pal.fg(accent))),
-              Container(
-                key: const ValueKey('uno-active-color'),
-                width: 22,
-                height: 22,
-                decoration: BoxDecoration(
-                  color: accent,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2.5),
-                  boxShadow: [
-                    BoxShadow(
-                        color: accent.withValues(alpha: 0.6), blurRadius: 10)
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(width: 22),
-          // Draw pile.
           Semantics(
             button: true,
             label: 'Draw a card',
@@ -728,17 +781,17 @@ class _UnoViewState extends State<_UnoView>
                         left: 3, top: 3, child: UnoCardBack(width: 58)),
                     UnoCardBack(key: _drawKey, width: 58),
                     Positioned(
-                      right: -8,
-                      bottom: -8,
+                      right: -6,
+                      bottom: -6,
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                            horizontal: 7, vertical: 2),
+                            horizontal: 5, vertical: 1),
                         decoration: BoxDecoration(
                             color: context.pal.panel2,
                             borderRadius: BorderRadius.circular(999)),
                         child: Text('${state['drawCount'] ?? 0}',
                             style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 10,
                                 fontWeight: FontWeight.w900,
                                 color: context.pal.ink)),
                       ),
@@ -748,60 +801,26 @@ class _UnoViewState extends State<_UnoView>
               ),
             ),
           ),
-          const SizedBox(width: 26),
-          // Discard pile.
-          if (top != null)
-            Transform.rotate(
-              angle: ((moveSeq % 5) - 2) * 0.045,
-              child: Container(
-                key: const ValueKey('uno-discard-top'),
-                decoration: const BoxDecoration(boxShadow: [
-                  BoxShadow(
-                      color: Color(0x44000000),
-                      offset: Offset(2, 3),
-                      blurRadius: 5)
-                ]),
-                // While a card is flying in, the static top stays hidden
-                // so the card doesn't exist in two places at once.
-                child: Opacity(
-                  opacity: (_flight?.toDiscard ?? false) &&
-                          _flight!.card?.id == top.id
-                      ? 0
-                      : 1,
-                  child: UnoCardFace(key: _discardKey, card: top, width: 58),
-                ),
-              ),
-            ),
-          const SizedBox(width: 22),
-          // Status / pass.
+          const SizedBox(width: 30),
           SizedBox(
-            width: 76,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(status,
-                    key: const ValueKey('uno-status'),
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w900,
-                        color: myTurn
-                            ? context.pal.fg(lime)
-                            : context.pal.muted)),
-                if (awaitingDecision) ...[
-                  const SizedBox(height: 6),
-                  FilledButton(
-                    key: const ValueKey('uno-pass'),
-                    onPressed: () => widget.sendMove({'action': 'pass'}),
-                    style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 14, vertical: 8)),
-                    child: const Text('Pass'),
+            width: 58,
+            height: 58 * 1.45,
+            child: shownTop == null
+                ? null
+                : Transform.rotate(
+                    angle: shownTilt,
+                    child: Container(
+                      key: const ValueKey('uno-discard-top'),
+                      decoration: const BoxDecoration(boxShadow: [
+                        BoxShadow(
+                            color: Color(0x44000000),
+                            offset: Offset(2, 3),
+                            blurRadius: 5)
+                      ]),
+                      child: UnoCardFace(
+                          key: _discardKey, card: shownTop, width: 58),
+                    ),
                   ),
-                ],
-              ],
-            ),
           ),
         ],
       ),
@@ -813,21 +832,26 @@ class _UnoViewState extends State<_UnoView>
   Widget _myHeader() {
     final me = seatOf(widget.myUserId);
     final count = handCounts[widget.myUserId] ?? myHand.length;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        _turnRing(myTurn && widget.room.isPlaying,
-            avatar(me?.displayName ?? 'You', me?.avatarColor ?? '#B4FF39', radius: 13)),
-        const SizedBox(width: 6),
-        Text(me?.displayName ?? 'You',
-            style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w800,
-                color: context.pal.ink)),
-        const SizedBox(width: 6),
-        _countBadge(count, uno: unoIds.contains(widget.myUserId)),
-      ],
-    );
+    return SizedBox(
+        height: 38,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _turnRing(
+                myTurn && widget.room.isPlaying,
+                avatar(me?.displayName ?? 'You', me?.avatarColor ?? '#B4FF39',
+                    radius: 13),
+                13),
+            const SizedBox(width: 6),
+            Text(me?.displayName ?? 'You',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w800,
+                    color: context.pal.ink)),
+            const SizedBox(width: 6),
+            _countBadge(count, uno: unoIds.contains(widget.myUserId)),
+          ],
+        ));
   }
 
   Widget _handFan(double width) {
@@ -836,14 +860,14 @@ class _UnoViewState extends State<_UnoView>
     const cardH = cardW * 1.45;
     if (hand.isEmpty) {
       return const SizedBox(
-          height: 60,
-          child: Center(child: Text('🏆', style: TextStyle(fontSize: 30))));
+          height: cardH + 26,
+          child:
+              Center(child: Text('🏆', style: TextStyle(fontSize: 30))));
     }
     // Overlap step: spread to fit when possible, tighter + scrollable
     // when the hand grows.
-    final fitStep = hand.length <= 1
-        ? cardW
-        : (width - cardW) / (hand.length - 1);
+    final fitStep =
+        hand.length <= 1 ? cardW : (width - cardW) / (hand.length - 1);
     final step = fitStep.clamp(30.0, 48.0);
     final fanWidth = cardW + step * (hand.length - 1);
     final drawnId = state['myDrawnCardId'] as String?;
@@ -872,8 +896,7 @@ class _UnoViewState extends State<_UnoView>
   }
 
   Widget _handCard(UnoCard card, int index, int total, {bool drawn = false}) {
-    final playable =
-        myTurn && !pendingDraw && playableIds.contains(card.id);
+    final playable = myTurn && !pendingDraw && playableIds.contains(card.id);
     final dimmed = myTurn && !playable;
     final hidden = card.id == _hiddenCardId;
     final revealing = card.id == _revealCardId;
@@ -898,8 +921,7 @@ class _UnoViewState extends State<_UnoView>
                   boxShadow: [
                     if (playable)
                       BoxShadow(
-                          color: (drawn ? gold : lime)
-                              .withValues(alpha: 0.75),
+                          color: (drawn ? gold : lime).withValues(alpha: 0.75),
                           blurRadius: 14)
                     else
                       const BoxShadow(
@@ -1005,8 +1027,7 @@ class _UnoViewState extends State<_UnoView>
                                     Border.all(color: Colors.white, width: 3),
                                 boxShadow: [
                                   BoxShadow(
-                                      color: entry.value
-                                          .withValues(alpha: 0.6),
+                                      color: entry.value.withValues(alpha: 0.6),
                                       blurRadius: 12)
                                 ],
                               ),
@@ -1051,14 +1072,12 @@ class _UnoViewState extends State<_UnoView>
         final width = from.width + (to.width - from.width) * t;
         // Slight grow mid-flight, settle exactly onto the dest rect.
         final scale = 1 + math.sin(t * math.pi) * 0.08;
-        final angle = flight.toDiscard
-            ? (1 - t) * 0.30 + endTilt * t
-            : (1 - t) * -0.18;
+        final angle =
+            flight.toDiscard ? (1 - t) * 0.30 + endTilt * t : (1 - t) * -0.18;
         // Draw flights flip near the end (back -> face reveal happens in
         // the hand; here the back just turns edge-on as it lands).
-        final flip = flight.toDiscard
-            ? 0.0
-            : (t > 0.78 ? (t - 0.78) / 0.22 : 0.0);
+        final flip =
+            flight.toDiscard ? 0.0 : (t > 0.78 ? (t - 0.78) / 0.22 : 0.0);
         return Positioned(
           left: centre.dx - width / 2,
           top: centre.dy - width * 1.45 / 2,
@@ -1090,9 +1109,11 @@ class _Flight {
   final Rect from;
   final Rect to;
   final bool toDiscard;
+  final UnoCard? previousDiscard; // shown under a card flying in
   const _Flight(
       {required this.card,
       required this.from,
       required this.to,
-      required this.toDiscard});
+      required this.toDiscard,
+      this.previousDiscard});
 }

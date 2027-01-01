@@ -115,7 +115,8 @@ void main() {
     expect(find.text('🃏 7'), findsWidgets);
     expect(find.byKey(const ValueKey('uno-draw-pile')), findsOneWidget);
     expect(find.byKey(const ValueKey('uno-discard-top')), findsOneWidget);
-    expect(find.byKey(const ValueKey('uno-active-color')), findsOneWidget);
+    expect(find.byKey(const ValueKey('uno-active-color')), findsNothing);
+    expect(find.byKey(const ValueKey('uno-direction')), findsNothing);
     expect(find.text('Your turn'), findsOneWidget);
     for (final id in ['a', 'b', 'c', 'd']) {
       expect(find.byKey(ValueKey('uno-card-$id')), findsOneWidget);
@@ -160,8 +161,7 @@ void main() {
     expect(sent, isNull);
     await tester.tap(find.byKey(const ValueKey('uno-color-green')));
     await tester.pump(const Duration(milliseconds: 100));
-    expect(sent,
-        {'action': 'play', 'cardId': 'c', 'chosenColor': 'green'});
+    expect(sent, {'action': 'play', 'cardId': 'c', 'chosenColor': 'green'});
   });
 
   testWidgets('draw pile tap draws; awaiting decision shows Pass',
@@ -225,7 +225,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('optimistic play: card leaves hand + flight starts on tap, '
+  testWidgets(
+      'optimistic play: card leaves hand + flight starts on tap, '
       'confirm does not replay', (tester) async {
     late Room room;
     room = roomWith(baseState());
@@ -239,35 +240,31 @@ void main() {
     await pump(tester, room, (_) {});
     expect(find.byKey(const ValueKey('uno-card-a')), findsNothing,
         reason: 'card gone from hand before any server reply');
-    // Flight overlay present (a second copy of the card mid-air) while
-    // the static discard top is hidden.
+    // Flight overlay present; PREVIOUS discard (red 5, id t) stays
+    // visible underneath instead of vanishing.
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.byType(UnoCardFace), findsWidgets);
-    final discardOpacity = tester.widget<Opacity>(find
-        .descendant(
-            of: find.byKey(const ValueKey('uno-discard-top')),
-            matching: find.byType(Opacity))
-        .first);
-    expect(discardOpacity.opacity, 0);
+    final shownDuring = tester.widget<UnoCardFace>(find.descendant(
+        of: find.byKey(const ValueKey('uno-discard-top')),
+        matching: find.byType(UnoCardFace)));
+    expect(shownDuring.card.id, 't');
     // Server confirms with same moveSeq: flight finishes, no replay.
     final confirmed = Map<String, dynamic>.from(room.state!)
       ..remove('optimistic');
     await pump(tester, room.copyWithState(confirmed), (_) {});
     await tester.pump(const Duration(milliseconds: 800));
-    final settled = tester.widget<Opacity>(find
-        .descendant(
-            of: find.byKey(const ValueKey('uno-discard-top')),
-            matching: find.byType(Opacity))
-        .first);
-    expect(settled.opacity, 1);
+    final settled = tester.widget<UnoCardFace>(find.descendant(
+        of: find.byKey(const ValueKey('uno-discard-top')),
+        matching: find.byType(UnoCardFace)));
+    expect(settled.card.id, 'a');
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('rollback: rejected optimistic play returns card to hand',
       (tester) async {
     final original = roomWith(baseState());
-    final optimistic =
-        applyOptimisticMove('uno', original.state!, {'action': 'play', 'cardId': 'a'}, 0)!;
+    final optimistic = applyOptimisticMove(
+        'uno', original.state!, {'action': 'play', 'cardId': 'a'}, 0)!;
     await pump(tester, original.copyWithState(optimistic), (_) {});
     await tester.pump(const Duration(milliseconds: 150));
     // ERROR: AppState restores confirmed state (moveSeq goes back).
@@ -277,15 +274,15 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('optimistic draw: back flies instantly, drawn card reveals '
+  testWidgets(
+      'optimistic draw: back flies instantly, drawn card reveals '
       'after landing', (tester) async {
     final s = baseState()
       ..['playableCardIds'] = <String>[]
       ..['myHand'] = [card('b', 'blue', 'number', 9)];
     var room = roomWith(s);
     await pump(tester, room, (m) {
-      room = room.copyWithState(
-          applyOptimisticMove('uno', room.state!, m, 0)!);
+      room = room.copyWithState(applyOptimisticMove('uno', room.state!, m, 0)!);
     });
     await tester.tap(find.byKey(const ValueKey('uno-draw-pile')));
     await pump(tester, room, (_) {});
@@ -295,7 +292,10 @@ void main() {
     final confirmed = Map<String, dynamic>.from(room.state!)
       ..remove('optimistic')
       ..remove('optimisticDraw')
-      ..['myHand'] = [card('b', 'blue', 'number', 9), card('z', 'red', 'number', 7)]
+      ..['myHand'] = [
+        card('b', 'blue', 'number', 9),
+        card('z', 'red', 'number', 7)
+      ]
       ..['awaitingDrawDecision'] = true
       ..['myDrawnCardId'] = 'z'
       ..['playableCardIds'] = ['z'];
@@ -304,6 +304,57 @@ void main() {
     expect(find.byKey(const ValueKey('uno-card-z')), findsOneWidget);
     expect(find.text('Play it or pass'), findsOneWidget);
     await tester.pump(const Duration(milliseconds: 500)); // reveal flips
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('layout stability: desk/hand rects identical across turns',
+      (tester) async {
+    Rect deskRect() => tester.getRect(find.byKey(const ValueKey('uno-desk')));
+    Rect discardRect() =>
+        tester.getRect(find.byKey(const ValueKey('uno-discard-top')));
+    await pump(tester, roomWith(baseState()), (_) {}); // my turn, ring on me
+    await tester.pump(const Duration(milliseconds: 300));
+    final deskMine = deskRect();
+    final discardMine = discardRect();
+    final opp = baseState(turn: 1)..['playableCardIds'] = <String>[];
+    await pump(tester, roomWith(opp), (_) {}); // ring on Priya
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(deskRect(), deskMine);
+    expect(discardRect(), discardMine);
+    // Awaiting-decision (Pass appears) must not shift desk either.
+    final awaiting = baseState()
+      ..['awaitingDrawDecision'] = true
+      ..['myDrawnCardId'] = 'a'
+      ..['playableCardIds'] = ['a'];
+    await pump(tester, roomWith(awaiting), (_) {});
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('uno-pass')), findsOneWidget);
+    expect(deskRect(), deskMine);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('opponent play: previous discard visible during flight',
+      (tester) async {
+    await pump(tester, roomWith(baseState(turn: 1)), (_) {});
+    final next = baseState(turn: 0)
+      ..['moveSeq'] = 4
+      ..['discardTop'] = card('p', 'red', 'number', 7)
+      ..['lastPlayed'] = {
+        'seq': 4,
+        'playerId': '2',
+        'card': card('p', 'red', 'number', 7),
+      };
+    await pump(tester, roomWith(next), (_) {});
+    await tester.pump(const Duration(milliseconds: 200));
+    final shown = tester.widget<UnoCardFace>(find.descendant(
+        of: find.byKey(const ValueKey('uno-discard-top')),
+        matching: find.byType(UnoCardFace)));
+    expect(shown.card.id, 't');
+    await tester.pump(const Duration(milliseconds: 800));
+    final settled = tester.widget<UnoCardFace>(find.descendant(
+        of: find.byKey(const ValueKey('uno-discard-top')),
+        matching: find.byType(UnoCardFace)));
+    expect(settled.card.id, 'p');
     expect(tester.takeException(), isNull);
   });
 }
