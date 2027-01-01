@@ -4,6 +4,7 @@ import com.boardverse.domain.User;
 import com.boardverse.game.GamePlugin;
 import com.boardverse.game.GameRegistry;
 import com.boardverse.service.AuthService;
+import com.boardverse.service.DmService;
 import com.boardverse.service.Dtos;
 import com.boardverse.service.RoomService;
 import com.boardverse.service.SocialService;
@@ -27,14 +28,16 @@ public class ApiController {
 
     private final AuthService auth;
     private final SocialService social;
+    private final DmService dm;
     private final GameRegistry registry;
     private final RoomService rooms;
     private final PresenceService presence;
 
-    public ApiController(AuthService auth, SocialService social, GameRegistry registry,
-                         RoomService rooms, PresenceService presence) {
+    public ApiController(AuthService auth, SocialService social, DmService dm,
+                         GameRegistry registry, RoomService rooms, PresenceService presence) {
         this.auth = auth;
         this.social = social;
+        this.dm = dm;
         this.registry = registry;
         this.rooms = rooms;
         this.presence = presence;
@@ -127,9 +130,43 @@ public class ApiController {
     // ---------- friends ----------
     @GetMapping("/friends")
     public Map<String, Object> friends(@RequestHeader(value = "Authorization", required = false) String header) {
-        Map<String, Object> result = new LinkedHashMap<>(social.friendsOf(auth.requireUser(header)));
+        User me = auth.requireUser(header);
+        Map<String, Object> result = new LinkedHashMap<>(social.friendsOf(me));
         result.put("online", presence.onlineUserIds());
+        result.put("dmUnread", dm.unreadCounts(me));
         return result;
+    }
+
+    // ---------- profiles / personal chat ----------
+    @GetMapping("/users/{userId}")
+    public Map<String, Object> profile(@RequestHeader(value = "Authorization", required = false) String header,
+                                       @PathVariable Long userId) {
+        Map<String, Object> result =
+                new LinkedHashMap<>(social.profileOf(auth.requireUser(header), userId));
+        result.put("online", presence.isOnline(String.valueOf(userId)));
+        return result;
+    }
+
+    /** Conversation history (last 100, chronological); opening marks read. */
+    @GetMapping("/dm/{userId}")
+    public List<Map<String, Object>> dmHistory(
+            @RequestHeader(value = "Authorization", required = false) String header,
+            @PathVariable Long userId) {
+        return dm.history(auth.requireUser(header), userId);
+    }
+
+    @GetMapping("/dm/unread")
+    public Map<String, Long> dmUnread(
+            @RequestHeader(value = "Authorization", required = false) String header) {
+        return dm.unreadCounts(auth.requireUser(header));
+    }
+
+    @PostMapping("/dm/{userId}/read")
+    public Map<String, Object> dmRead(
+            @RequestHeader(value = "Authorization", required = false) String header,
+            @PathVariable Long userId) {
+        dm.markRead(auth.requireUser(header), userId);
+        return Map.of("ok", true);
     }
 
     @PostMapping("/friends/request")

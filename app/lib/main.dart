@@ -5,6 +5,7 @@ import 'app_state.dart';
 import 'screens/auth_screen.dart';
 import 'screens/feed_screen.dart';
 import 'screens/lobby_screen.dart';
+import 'screens/profile_sheet.dart';
 import 'screens/room_screen.dart';
 import 'screens/social_screens.dart';
 import 'theme.dart';
@@ -90,7 +91,7 @@ class _ShellState extends State<_Shell> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                avatar(me.displayName, me.avatarColor, radius: 15),
+                UserAvatar(user: me, radius: 15),
                 const SizedBox(width: 6),
                 Text(me.displayName,
                     style: const TextStyle(fontWeight: FontWeight.w800)),
@@ -118,15 +119,25 @@ class _ShellState extends State<_Shell> {
           : NavigationBar(
               selectedIndex: tab,
               onDestinationSelected: (i) => setState(() => tab = i),
-              destinations: const [
-                NavigationDestination(icon: Icon(Icons.home), label: 'Lobby'),
-                NavigationDestination(
+              destinations: [
+                const NavigationDestination(
+                    icon: Icon(Icons.home), label: 'Lobby'),
+                const NavigationDestination(
                     icon: Icon(Icons.newspaper), label: 'Feed'),
                 NavigationDestination(
-                    icon: Icon(Icons.people), label: 'Friends'),
-                NavigationDestination(
+                    icon: Badge(
+                      isLabelVisible: state.dmUnreadTotal > 0,
+                      backgroundColor: lime,
+                      textColor: Colors.black,
+                      label: Text(state.dmUnreadTotal > 9
+                          ? '9+'
+                          : '${state.dmUnreadTotal}'),
+                      child: const Icon(Icons.people),
+                    ),
+                    label: 'Friends'),
+                const NavigationDestination(
                     icon: Icon(Icons.emoji_events), label: 'Ranks'),
-                NavigationDestination(
+                const NavigationDestination(
                     icon: Icon(Icons.person), label: 'Profile'),
               ],
             ),

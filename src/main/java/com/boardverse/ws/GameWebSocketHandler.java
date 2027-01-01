@@ -3,6 +3,7 @@ package com.boardverse.ws;
 import com.boardverse.domain.User;
 import com.boardverse.repo.UserRepository;
 import com.boardverse.service.AuthService;
+import com.boardverse.service.DmService;
 import com.boardverse.service.Dtos;
 import com.boardverse.service.RoomService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -27,11 +28,14 @@ import java.util.Map;
  *   {"type":"START_GAME","code":"ABC123"}
  *   {"type":"MOVE","code":"ABC123","move":{...game-specific...}}
  *   {"type":"CHAT","code":"ABC123","text":"gg"}
+ *   {"type":"DM_SEND","toUserId":"7","text":"hi","clientTag":"..."}
+ *   {"type":"DM_READ","userId":"7"}
  *   {"type":"LEAVE_ROOM","code":"ABC123"}
  *   {"type":"PING"}
  * Server -> client:
  *   WELCOME {user, online:[userIds]}, PRESENCE {online}, LOBBY {rooms},
  *   ROOM_UPDATE {room}, CHAT {code, from, text, at}, FEED_POST {post},
+ *   DM_MESSAGE {message, clientTag},
  *   ERROR {message}, PONG
  */
 @Component
@@ -40,14 +44,16 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
     private final AuthService auth;
     private final UserRepository users;
     private final RoomService rooms;
+    private final DmService dm;
     private final PresenceService presence;
     private final ObjectMapper json = new ObjectMapper();
 
     public GameWebSocketHandler(AuthService auth, UserRepository users,
-                                RoomService rooms, PresenceService presence) {
+                                RoomService rooms, DmService dm, PresenceService presence) {
         this.auth = auth;
         this.users = users;
         this.rooms = rooms;
+        this.dm = dm;
         this.presence = presence;
     }
 
@@ -65,6 +71,7 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
         welcome.put("type", "WELCOME");
         welcome.put("user", Dtos.user(user));
         welcome.put("online", presence.onlineUserIds());
+        welcome.put("dmUnread", dm.unreadCounts(user));
         presence.send(session, welcome);
         presence.send(session, Map.of("type", "LOBBY", "rooms", rooms.openRooms()));
         broadcastPresence();
@@ -121,6 +128,30 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                     }
                 }
                 case "LEAVE_ROOM" -> rooms.leaveRoom(user, String.valueOf(msg.get("code")));
+                case "DM_SEND" -> {
+                    // Persist first (offline recipient reads on open), then
+                    // push to recipient + echo to sender's sessions so the
+                    // optimistic bubble can dedupe by clientTag.
+                    Long toId = msg.get("toUserId") instanceof Number n
+                            ? n.longValue()
+                            : Long.parseLong(String.valueOf(msg.get("toUserId")));
+                    Map<String, Object> saved = dm.send(user, toId,
+                            String.valueOf(msg.getOrDefault("text", "")));
+                    Map<String, Object> push = new LinkedHashMap<>();
+                    push.put("type", "DM_MESSAGE");
+                    push.put("message", saved);
+                    if (msg.get("clientTag") != null) {
+                        push.put("clientTag", String.valueOf(msg.get("clientTag")));
+                    }
+                    presence.sendToUser(String.valueOf(toId), push);
+                    presence.sendToUser(uid, push);
+                }
+                case "DM_READ" -> {
+                    Long otherId = msg.get("userId") instanceof Number n
+                            ? n.longValue()
+                            : Long.parseLong(String.valueOf(msg.get("userId")));
+                    dm.markRead(user, otherId);
+                }
                 default -> presence.send(session,
                         Map.of("type", "ERROR", "message", "Unknown message type: " + type));
             }

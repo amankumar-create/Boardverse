@@ -1,0 +1,255 @@
+import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+
+import '../app_state.dart';
+import '../models.dart';
+import '../theme.dart';
+import '../widgets/chat_bubble.dart';
+import 'profile_sheet.dart';
+
+/// 1:1 personal chat with a friend. History is persisted server-side;
+/// realtime over the same websocket as room chat, optimistic echo,
+/// offline sends queue and flush on reconnect.
+class DmChatScreen extends StatefulWidget {
+  final User other;
+  const DmChatScreen({super.key, required this.other});
+
+  @override
+  State<DmChatScreen> createState() => _DmChatScreenState();
+}
+
+class _DmChatScreenState extends State<DmChatScreen> {
+  final input = TextEditingController();
+  final scroll = ScrollController();
+  bool _canSend = false;
+  bool _loading = true;
+  String? _error;
+  int _seenCount = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    input.addListener(() {
+      final can = input.text.trim().isNotEmpty;
+      if (can != _canSend) setState(() => _canSend = can);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final state = context.read<AppState>();
+      state.openDmUserId = widget.other.id;
+      state.markDmRead(widget.other.id);
+      try {
+        await state.loadDm(widget.other.id);
+      } catch (e) {
+        if (mounted) setState(() => _error = '$e');
+      }
+      if (mounted) {
+        setState(() => _loading = false);
+        _scrollToBottom(jump: true);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    // Don't clear a newer conversation's marker if we were replaced.
+    // (dispose can't read context safely for watch, read is fine.)
+    try {
+      final state = context.read<AppState>();
+      if (state.openDmUserId == widget.other.id) state.openDmUserId = null;
+    } catch (_) {}
+    input.dispose();
+    scroll.dispose();
+    super.dispose();
+  }
+
+  void _scrollToBottom({bool jump = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!scroll.hasClients) return;
+      if (jump) {
+        scroll.jumpTo(scroll.position.maxScrollExtent);
+      } else {
+        scroll.animateTo(scroll.position.maxScrollExtent,
+            duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  void _send(AppState state) {
+    state.sendDm(widget.other.id, input.text);
+    input.clear();
+    _scrollToBottom();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<AppState>();
+    final me = state.me!;
+    final other = widget.other;
+    final messages = state.dmConversations[other.id] ?? const [];
+    final online = state.online.contains(other.id);
+
+    if (messages.length > _seenCount) {
+      _seenCount = messages.length;
+      _scrollToBottom();
+    } else if (messages.length < _seenCount) {
+      _seenCount = messages.length;
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.black,
+        titleSpacing: 0,
+        title: InkWell(
+          onTap: () => openProfile(context, other.id),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Stack(children: [
+              avatar(other.displayName, other.avatarColor, radius: 17),
+              Positioned(
+                right: 0,
+                bottom: 0,
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: online ? lime : Colors.grey,
+                    border: Border.all(color: Colors.black, width: 2),
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(width: 10),
+            Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(other.displayName,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w900)),
+              Text(online ? 'online' : '@${other.username}',
+                  style: TextStyle(
+                      fontSize: 11.5, color: online ? lime : muted)),
+            ]),
+          ]),
+        ),
+      ),
+      body: Column(children: [
+        if (!state.wsConnected)
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            color: const Color(0xFF2A1A00),
+            child: const Text('Reconnecting… messages will send once you are back.',
+                style: TextStyle(color: Color(0xFFFFB020), fontSize: 13)),
+          ),
+        Expanded(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator(color: lime))
+              : _error != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Text(_error!,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: muted)),
+                      ),
+                    )
+                  : messages.isEmpty
+                      ? Center(
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            avatar(other.displayName, other.avatarColor,
+                                radius: 30),
+                            const SizedBox(height: 12),
+                            Text('Say hi to ${other.displayName} 👋',
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w800)),
+                            const SizedBox(height: 4),
+                            const Text('Messages are saved for both of you.',
+                                style: TextStyle(color: muted, fontSize: 13)),
+                          ]),
+                        )
+                      : ListView.builder(
+                          controller: scroll,
+                          padding: const EdgeInsets.fromLTRB(14, 6, 14, 14),
+                          itemCount: messages.length,
+                          itemBuilder: (context, i) {
+                            final m = messages[i];
+                            final mine = m.fromId == me.id;
+                            final prev = i > 0 ? messages[i - 1] : null;
+                            final grouped = prev != null &&
+                                prev.fromId == m.fromId &&
+                                m.at.difference(prev.at).inMinutes < 5;
+                            return ChatBubble(
+                              text: m.text,
+                              mine: mine,
+                              grouped: grouped,
+                              pending: m.pending,
+                              at: m.at,
+                              fromName: other.displayName,
+                              avatarColor: other.avatarColor,
+                              onAvatarTap: () =>
+                                  openProfile(context, other.id),
+                            );
+                          },
+                        ),
+        ),
+        Container(
+          decoration: const BoxDecoration(
+            color: panel,
+            border: Border(top: BorderSide(color: borderColor)),
+          ),
+          padding: EdgeInsets.fromLTRB(
+              8, 6, 8, 8 + MediaQuery.paddingOf(context).bottom),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Expanded(
+              child: TextField(
+                controller: input,
+                maxLength: 500,
+                minLines: 1,
+                maxLines: 3,
+                textInputAction: TextInputAction.send,
+                decoration: InputDecoration(
+                  hintText: 'Message ${other.displayName}…',
+                  hintStyle: const TextStyle(color: muted),
+                  counterText: '',
+                  filled: true,
+                  fillColor: panel2,
+                  contentPadding:
+                      const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(color: borderColor),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(color: borderColor),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(999),
+                    borderSide: const BorderSide(color: lime),
+                  ),
+                ),
+                onSubmitted: (_) => _send(state),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Material(
+              color: _canSend ? lime : panel2,
+              shape: const CircleBorder(side: BorderSide(color: borderColor)),
+              child: IconButton(
+                onPressed: _canSend ? () => _send(state) : null,
+                icon: Icon(Icons.send,
+                    size: 19, color: _canSend ? Colors.black : muted),
+                tooltip: 'Send',
+              ),
+            ),
+          ]),
+        ),
+      ]),
+    );
+  }
+}
+
+/// Push the 1:1 chat with [user] (friends only — server enforces).
+void openDmChat(BuildContext context, User user) {
+  Navigator.of(context).push(
+    MaterialPageRoute(builder: (_) => DmChatScreen(other: user)),
+  );
+}

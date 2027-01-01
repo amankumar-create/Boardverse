@@ -163,14 +163,48 @@ public class SocialService {
         return out;
     }
 
+    public static final int MAX_BIO = 160;
+
     @Transactional
     public Map<String, Object> updateProfile(User me, String displayName, String bio, String avatarColor) {
         if (displayName != null && !displayName.isBlank()) me.setDisplayName(displayName.trim());
-        if (bio != null) me.setBio(bio.trim());
+        if (bio != null) {
+            String clean = bio.trim();
+            me.setBio(clean.length() > MAX_BIO ? clean.substring(0, MAX_BIO) : clean);
+        }
         if (avatarColor != null && avatarColor.matches("#[0-9a-fA-F]{6}")) {
             me.setAvatarColor(avatarColor);
         }
         return Dtos.user(users.save(me));
+    }
+
+    /**
+     * Public profile of any user, plus my relationship to them:
+     * friendStatus = SELF | FRIENDS | INCOMING | OUTGOING | NONE,
+     * friendshipId set when a request exists (for Accept).
+     */
+    @Transactional(readOnly = true)
+    public Map<String, Object> profileOf(User me, Long userId) {
+        User other = users.findById(userId == null ? -1 : userId)
+                .orElseThrow(() -> new IllegalArgumentException("User not found"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("user", Dtos.user(other));
+        if (other.getId().equals(me.getId())) {
+            out.put("friendStatus", "SELF");
+            return out;
+        }
+        var rel = friendships.findByRequesterAndAddressee(me, other)
+                .or(() -> friendships.findByRequesterAndAddressee(other, me));
+        if (rel.isEmpty()) {
+            out.put("friendStatus", "NONE");
+        } else {
+            Friendship f = rel.get();
+            out.put("friendshipId", f.getId());
+            out.put("friendStatus", f.getStatus() == Friendship.Status.ACCEPTED
+                    ? "FRIENDS"
+                    : f.getAddressee().getId().equals(me.getId()) ? "INCOMING" : "OUTGOING");
+        }
+        return out;
     }
 
     /**

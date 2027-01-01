@@ -1,6 +1,7 @@
 package com.boardverse.service;
 
 import com.boardverse.domain.Comment;
+import com.boardverse.domain.DirectMessage;
 import com.boardverse.domain.Post;
 import com.boardverse.domain.User;
 
@@ -36,6 +37,17 @@ public final class Dtos {
         m.put("comments", comments);
         m.put("likedByMe", likedByMe);
         return m;
+    }
+
+    public static Map<String, Object> directMessage(DirectMessage m) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", m.getId());
+        out.put("from", user(m.getSender()));
+        out.put("toId", String.valueOf(m.getRecipient().getId()));
+        out.put("text", m.getText());
+        out.put("at", m.getCreatedAt().toEpochMilli());
+        out.put("read", m.getReadAt() != null);
+        return out;
     }
 
     public static Map<String, Object> comment(Comment c) {

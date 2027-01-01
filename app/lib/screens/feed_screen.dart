@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'profile_sheet.dart';
 
 class FeedScreen extends StatefulWidget {
   const FeedScreen({super.key});
@@ -106,14 +107,22 @@ class _PostCardState extends State<_PostCard> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(children: [
-              avatar(post.author.displayName, post.author.avatarColor),
+              UserAvatar(user: post.author),
               const SizedBox(width: 10),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(post.author.displayName,
-                    style: const TextStyle(fontWeight: FontWeight.w900)),
-                Text('@${post.author.username} • ${post.author.points} pts',
-                    style: const TextStyle(color: muted, fontSize: 12)),
-              ]),
+              InkWell(
+                onTap: () =>
+                    openProfile(context, post.author.id, seed: post.author),
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(post.author.displayName,
+                          style: const TextStyle(fontWeight: FontWeight.w900)),
+                      Text(
+                          '@${post.author.username} • ${post.author.points} pts',
+                          style:
+                              const TextStyle(color: muted, fontSize: 12)),
+                    ]),
+              ),
             ]),
             const SizedBox(height: 10),
             Text(post.text, style: const TextStyle(fontSize: 15.5)),
@@ -144,8 +153,7 @@ class _PostCardState extends State<_PostCard> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      avatar(author.displayName, author.avatarColor,
-                          radius: 14),
+                      UserAvatar(user: author, radius: 14),
                       const SizedBox(width: 8),
                       Expanded(
                         child: RichText(

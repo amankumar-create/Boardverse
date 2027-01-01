@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../app_state.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'dm_chat_screen.dart';
+import 'profile_sheet.dart';
 
 // ---------------------------------------------------------------- Friends
 class FriendsScreen extends StatefulWidget {
@@ -23,12 +25,14 @@ class _FriendsScreenState extends State<FriendsScreen> {
         (_) => context.read<AppState>().refreshFriends());
   }
 
-  Widget _personRow(AppState state, User user, {Widget? trailing}) {
+  Widget _personRow(AppState state, User user,
+      {Widget? trailing, VoidCallback? onTap}) {
     final online = state.online.contains(user.id);
     return ListTile(
       contentPadding: EdgeInsets.zero,
+      onTap: onTap,
       leading: Stack(children: [
-        avatar(user.displayName, user.avatarColor),
+        UserAvatar(user: user),
         Positioned(
           right: 0,
           bottom: 0,
@@ -158,10 +162,28 @@ class _FriendsScreenState extends State<FriendsScreen> {
                       child: Text('No friends yet — add some above.',
                           style: TextStyle(color: muted)),
                     ),
-                  ...friends.map((e) => _personRow(
+                  ...friends.map((e) {
+                    final user = User.fromJson(
+                        Map<String, dynamic>.from(e['user'] as Map));
+                    final unread = state.dmUnread[user.id] ?? 0;
+                    return _personRow(
                       state,
-                      User.fromJson(
-                          Map<String, dynamic>.from(e['user'] as Map)))),
+                      user,
+                      onTap: () => openDmChat(context, user),
+                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (unread > 0) ...[
+                          Badge(
+                            backgroundColor: lime,
+                            textColor: Colors.black,
+                            label: Text(unread > 9 ? '9+' : '$unread'),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
+                        const Icon(Icons.chat_bubble_outline,
+                            color: muted, size: 20),
+                      ]),
+                    );
+                  }),
                 ],
               ),
             ),
@@ -211,6 +233,9 @@ class _RanksScreenState extends State<RanksScreen> {
                   for (var i = 0; i < state.leaderboard.length; i++)
                     ListTile(
                       contentPadding: EdgeInsets.zero,
+                      onTap: () => openProfile(
+                          context, state.leaderboard[i].id,
+                          seed: state.leaderboard[i]),
                       leading: Row(mainAxisSize: MainAxisSize.min, children: [
                         SizedBox(
                           width: 34,
@@ -225,8 +250,7 @@ class _RanksScreenState extends State<RanksScreen> {
                               style: const TextStyle(
                                   fontWeight: FontWeight.w900, color: lime)),
                         ),
-                        avatar(state.leaderboard[i].displayName,
-                            state.leaderboard[i].avatarColor),
+                        UserAvatar(user: state.leaderboard[i]),
                       ]),
                       title: Text(state.leaderboard[i].displayName,
                           style:
@@ -321,10 +345,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 const SizedBox(height: 12),
                 TextField(
                   controller: bio,
-                  maxLength: 200,
+                  maxLength: 160,
                   maxLines: 2,
-                  decoration:
-                      const InputDecoration(labelText: 'Bio', counterText: ''),
+                  decoration: const InputDecoration(
+                      labelText: 'Bio',
+                      hintText: 'Add a bio…',
+                      counterText: ''),
                 ),
                 const SizedBox(height: 14),
                 const Text('Avatar colour',

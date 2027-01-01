@@ -7,6 +7,8 @@ import '../app_state.dart';
 import '../games/renderers.dart';
 import '../models.dart';
 import '../theme.dart';
+import '../widgets/chat_bubble.dart';
+import 'profile_sheet.dart';
 
 /// Game room: the board owns the screen. One slim header row (game name,
 /// room code, Leave), one compact player-chip row, the game filling all
@@ -270,7 +272,10 @@ class _RoomScreenState extends State<RoomScreen> {
         itemBuilder: (context, i) {
           final seat = room.seats[i];
           final isTurn = room.isPlaying && room.currentPlayerId == seat.id;
-          return Container(
+          return InkWell(
+            onTap: seat.bot ? null : () => openProfile(context, seat.id),
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
             decoration: BoxDecoration(
               color: panel,
@@ -279,9 +284,11 @@ class _RoomScreenState extends State<RoomScreen> {
                   color: isTurn ? lime : borderColor, width: isTurn ? 1.6 : 1),
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
+              avatar(seat.displayName, seat.avatarColor, radius: 10),
+              const SizedBox(width: 3),
               Container(
-                  width: 10,
-                  height: 10,
+                  width: 8,
+                  height: 8,
                   decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: seatColors[i % seatColors.length])),
@@ -299,6 +306,7 @@ class _RoomScreenState extends State<RoomScreen> {
                       shape: BoxShape.circle,
                       color: seat.online ? lime : Colors.grey)),
             ]),
+            ),
           );
         },
       ),
@@ -404,10 +412,17 @@ class _RoomScreenState extends State<RoomScreen> {
                           final grouped = prev != null &&
                               prev.fromId == m.fromId &&
                               m.at.difference(prev.at).inMinutes < 5;
-                          return _ChatBubble(
-                            message: m,
+                          return ChatBubble(
+                            text: m.text,
                             mine: mine,
                             grouped: grouped,
+                            pending: m.pending,
+                            at: m.at,
+                            fromName: m.fromName,
+                            avatarColor: m.avatarColor,
+                            onAvatarTap: m.fromId == null
+                                ? null
+                                : () => openProfile(context, m.fromId!),
                           );
                         },
                       ),
@@ -492,96 +507,3 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 }
 
-String _chatTime(DateTime t) {
-  final h = t.hour % 12 == 0 ? 12 : t.hour % 12;
-  final min = t.minute.toString().padLeft(2, '0');
-  return '$h:$min ${t.hour < 12 ? 'AM' : 'PM'}';
-}
-
-/// One chat message: own messages right in lime, others left in a dark
-/// bubble with avatar + name (suppressed when grouped with the previous).
-class _ChatBubble extends StatelessWidget {
-  final ChatMessage message;
-  final bool mine;
-  final bool grouped;
-  const _ChatBubble(
-      {required this.message, required this.mine, required this.grouped});
-
-  @override
-  Widget build(BuildContext context) {
-    final maxBubble = MediaQuery.sizeOf(context).width * 0.72;
-    final bubble = Container(
-      constraints: BoxConstraints(maxWidth: maxBubble),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: mine ? lime : panel2,
-        borderRadius: BorderRadius.only(
-          topLeft: const Radius.circular(16),
-          topRight: const Radius.circular(16),
-          bottomLeft: Radius.circular(mine || grouped ? 16 : 4),
-          bottomRight: Radius.circular(mine && !grouped ? 4 : 16),
-        ),
-        border: mine ? null : Border.all(color: borderColor),
-      ),
-      child: Text(
-        message.text,
-        style: TextStyle(
-          color: mine ? Colors.black : const Color(0xFFF4F7EC),
-          fontSize: 14.5,
-          height: 1.3,
-        ),
-      ),
-    );
-    final meta = Padding(
-      padding: const EdgeInsets.only(top: 3),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Text(_chatTime(message.at),
-            style: const TextStyle(color: muted, fontSize: 10.5)),
-        if (message.pending) ...[
-          const SizedBox(width: 4),
-          const Icon(Icons.schedule, size: 11, color: muted),
-        ],
-      ]),
-    );
-
-    return Padding(
-      padding: EdgeInsets.only(top: grouped ? 2 : 10),
-      child: Row(
-        mainAxisAlignment:
-            mine ? MainAxisAlignment.end : MainAxisAlignment.start,
-        crossAxisAlignment: CrossAxisAlignment.end,
-        children: [
-          if (!mine) ...[
-            if (grouped)
-              const SizedBox(width: 30)
-            else
-              avatar(message.fromName, message.avatarColor, radius: 15),
-            const SizedBox(width: 8),
-          ],
-          Flexible(
-            child: Opacity(
-              opacity: message.pending ? 0.65 : 1,
-              child: Column(
-                crossAxisAlignment:
-                    mine ? CrossAxisAlignment.end : CrossAxisAlignment.start,
-                children: [
-                  if (!mine && !grouped)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 4, bottom: 3),
-                      child: Text(message.fromName,
-                          style: TextStyle(
-                              color: hexColor(message.avatarColor),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w800)),
-                    ),
-                  bubble,
-                  meta,
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}

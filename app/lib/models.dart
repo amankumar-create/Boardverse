@@ -47,12 +47,14 @@ class Seat {
   final String displayName;
   final bool bot;
   final bool online;
+  final String avatarColor;
 
   Seat.fromJson(Json j)
       : id = '${j['id']}',
         displayName = j['displayName'] as String? ?? '',
         bot = j['bot'] == true,
-        online = j['online'] == true;
+        online = j['online'] == true,
+        avatarColor = j['avatarColor'] as String? ?? '#B4FF39';
 }
 
 class Room {
@@ -94,7 +96,13 @@ class Room {
       'maxPlayers': maxPlayers,
       'seats': [
         for (final s in seats)
-          {'id': s.id, 'displayName': s.displayName, 'bot': s.bot, 'online': s.online}
+          {
+            'id': s.id,
+            'displayName': s.displayName,
+            'bot': s.bot,
+            'online': s.online,
+            'avatarColor': s.avatarColor
+          }
       ],
       'state': newState,
     });
@@ -157,4 +165,39 @@ class ChatMessage {
       DateTime? at,
       this.pending = false})
       : at = at ?? DateTime.now();
+}
+
+/// One persisted 1:1 message. [id] is null while optimistic (awaiting the
+/// server echo, matched by [clientTag]).
+class DirectMessage {
+  final int? id;
+  final String fromId;
+  final String toId;
+  final String text;
+  DateTime at;
+  bool pending;
+  final String? clientTag;
+
+  DirectMessage({
+    this.id,
+    required this.fromId,
+    required this.toId,
+    required this.text,
+    DateTime? at,
+    this.pending = false,
+    this.clientTag,
+  }) : at = at ?? DateTime.now();
+
+  factory DirectMessage.fromJson(Json j) {
+    final from = Map<String, dynamic>.from(j['from'] as Map);
+    return DirectMessage(
+      id: (j['id'] as num?)?.toInt(),
+      fromId: '${from['id']}',
+      toId: '${j['toId']}',
+      text: j['text'] as String? ?? '',
+      at: j['at'] is num
+          ? DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt())
+          : null,
+    );
+  }
 }

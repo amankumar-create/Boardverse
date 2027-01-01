@@ -28,6 +28,14 @@ class AppState extends ChangeNotifier {
   Map<String, dynamic> friendsData = {};
   List<User> leaderboard = [];
 
+  // Personal (DM) chat: conversations keyed by the other user's id,
+  // unread counts per sender, and which conversation is on screen.
+  final Map<String, List<DirectMessage>> dmConversations = {};
+  Map<String, int> dmUnread = {};
+  String? openDmUserId;
+  int _dmTagSeq = 0;
+  int get dmUnreadTotal => dmUnread.values.fold(0, (a, b) => a + b);
+
   String? lastError;
   WebSocketChannel? _channel;
   StreamSubscription? _sub;
@@ -93,6 +101,9 @@ class AppState extends ChangeNotifier {
     _confirmedState = null;
     _optimisticRoomCode = null;
     chat.clear();
+    dmConversations.clear();
+    dmUnread = {};
+    openDmUserId = null;
     wsConnected = false;
     notifyListeners();
   }
@@ -151,6 +162,25 @@ class AppState extends ChangeNotifier {
         wsConnected = true;
         _reconnectAttempts = 0;
         online = ((msg['online'] as List?) ?? []).map((e) => '$e').toSet();
+        if (msg['dmUnread'] is Map) {
+          dmUnread = (msg['dmUnread'] as Map)
+              .map((k, v) => MapEntry('$k', (v as num).toInt()));
+        }
+        // Reconnect: refetch the open conversation (dedupe by id) and
+        // flush any DMs queued while offline.
+        if (openDmUserId != null) {
+          loadDm(openDmUserId!).catchError((_) => <DirectMessage>[]);
+        }
+        for (final entry in dmConversations.entries) {
+          for (final m in entry.value.where((m) => m.pending)) {
+            _send({
+              'type': 'DM_SEND',
+              'toUserId': entry.key,
+              'text': m.text,
+              'clientTag': m.clientTag,
+            });
+          }
+        }
         // Keepalive so proxies/Render don't idle-kill the socket.
         _pingTimer?.cancel();
         _pingTimer = Timer.periodic(const Duration(seconds: 25),
@@ -222,6 +252,28 @@ class AppState extends ChangeNotifier {
             Post.fromJson(Map<String, dynamic>.from(msg['post'] as Map));
         feed.removeWhere((p) => p.id == post.id);
         feed.insert(0, post);
+        break;
+      case 'DM_MESSAGE':
+        final message = DirectMessage.fromJson(
+            Map<String, dynamic>.from(msg['message'] as Map));
+        final otherId = message.fromId == me?.id ? message.toId : message.fromId;
+        final convo = dmConversations.putIfAbsent(otherId, () => []);
+        final tag = msg['clientTag'] as String?;
+        final pendingIdx = tag == null
+            ? -1
+            : convo.indexWhere((m) => m.pending && m.clientTag == tag);
+        if (pendingIdx >= 0) {
+          convo[pendingIdx] = message; // server echo confirms optimistic
+        } else if (!convo.any((m) => m.id != null && m.id == message.id)) {
+          convo.add(message);
+        }
+        if (message.fromId != me?.id) {
+          if (openDmUserId == otherId) {
+            _send({'type': 'DM_READ', 'userId': otherId});
+          } else {
+            dmUnread[otherId] = (dmUnread[otherId] ?? 0) + 1;
+          }
+        }
         break;
       case 'ERROR':
         lastError = msg['message'] as String?;
@@ -385,6 +437,10 @@ class AppState extends ChangeNotifier {
     friendsData = Map<String, dynamic>.from(await api.get('/api/friends'));
     online =
         ((friendsData['online'] as List?) ?? []).map((e) => '$e').toSet();
+    if (friendsData['dmUnread'] is Map) {
+      dmUnread = (friendsData['dmUnread'] as Map)
+          .map((k, v) => MapEntry('$k', (v as num).toInt()));
+    }
     notifyListeners();
   }
 
@@ -424,5 +480,62 @@ class AppState extends ChangeNotifier {
     });
     me = User.fromJson(Map<String, dynamic>.from(data as Map));
     notifyListeners();
+  }
+
+  // ---------- personal chat / profiles ----------
+  /// Fetch history (server marks theirs read), merging with any optimistic
+  /// messages still in flight. Returns the conversation.
+  Future<List<DirectMessage>> loadDm(String userId) async {
+    final data = await api.get('/api/dm/$userId') as List;
+    final history = data
+        .map((e) => DirectMessage.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    final existing = dmConversations[userId] ?? [];
+    final historyIds = history.map((m) => m.id).toSet();
+    // Keep pending optimistic messages the server hasn't echoed yet, and
+    // any live messages newer than the fetched page.
+    final extras = existing.where((m) =>
+        m.pending || (m.id != null && !historyIds.contains(m.id)));
+    dmConversations[userId] = [...history, ...extras]
+      ..sort((a, b) => a.at.compareTo(b.at));
+    dmUnread.remove(userId);
+    notifyListeners();
+    return dmConversations[userId]!;
+  }
+
+  void sendDm(String userId, String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty || me == null) return;
+    final tag = 'dm-${me!.id}-${_dmTagSeq++}';
+    dmConversations.putIfAbsent(userId, () => []).add(DirectMessage(
+          fromId: me!.id,
+          toId: userId,
+          text: trimmed,
+          pending: true,
+          clientTag: tag,
+        ));
+    // If offline it stays pending and flushes on reconnect (see WELCOME).
+    if (wsConnected) {
+      _send({
+        'type': 'DM_SEND',
+        'toUserId': userId,
+        'text': trimmed,
+        'clientTag': tag,
+      });
+    }
+    notifyListeners();
+  }
+
+  /// Mark a conversation read locally + server-side (badge clearing).
+  void markDmRead(String userId) {
+    if (dmUnread.remove(userId) != null) notifyListeners();
+    if (wsConnected) _send({'type': 'DM_READ', 'userId': userId});
+  }
+
+  /// Fresh public profile + relationship: {user, friendStatus,
+  /// friendshipId?, online}. friendStatus: SELF|FRIENDS|INCOMING|OUTGOING|NONE.
+  Future<Map<String, dynamic>> fetchProfile(String userId) async {
+    final data = await api.get('/api/users/$userId');
+    return Map<String, dynamic>.from(data as Map);
   }
 }

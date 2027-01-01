@@ -19,7 +19,7 @@ import java.util.concurrent.*;
 @Service
 public class RoomService {
 
-    public record Seat(String id, String displayName, boolean bot) {}
+    public record Seat(String id, String displayName, boolean bot, String avatarColor) {}
 
     public static class Room {
         final String code;
@@ -76,12 +76,12 @@ public class RoomService {
         int capacity = Math.max(plugin.minPlayers(),
                 Math.min(plugin.maxPlayers(), roomSize <= 0 ? plugin.minPlayers() : roomSize));
         Room room = new Room(newCode(), gameId, String.valueOf(host.getId()), capacity);
-        room.seats.add(new Seat(String.valueOf(host.getId()), host.getDisplayName(), false));
+        room.seats.add(new Seat(String.valueOf(host.getId()), host.getDisplayName(), false, host.getAvatarColor()));
         if (vsBot) {
             int bots = capacity - 1;
             for (int i = 0; i < bots; i++) {
                 room.seats.add(new Seat("bot-" + room.code + "-" + i,
-                        bots == 1 ? "BoardBot 🤖" : "BoardBot " + (i + 1) + " 🤖", true));
+                        bots == 1 ? "BoardBot 🤖" : "BoardBot " + (i + 1) + " 🤖", true, "#9AA58A"));
             }
         }
         rooms.put(room.code, room);
@@ -100,7 +100,7 @@ public class RoomService {
         if (room.seats.size() >= room.capacity) {
             throw new IllegalArgumentException("Room is full");
         }
-        room.seats.add(new Seat(uid, user.getDisplayName(), false));
+        room.seats.add(new Seat(uid, user.getDisplayName(), false, user.getAvatarColor()));
         broadcastRoom(room);
         broadcastLobby();
         return room;
@@ -224,6 +224,7 @@ public class RoomService {
         view.put("maxPlayers", room.capacity);
         view.put("seats", room.seats.stream().map(s -> Map.of(
                 "id", s.id(), "displayName", s.displayName(), "bot", s.bot(),
+                "avatarColor", s.avatarColor(),
                 "online", s.bot() || presence.isOnline(s.id()))).toList());
         view.put("state", publicState(room.state));
         return view;
