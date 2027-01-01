@@ -14,8 +14,7 @@ void openProfile(BuildContext context, String userId, {User? seed}) {
     isScrollControlled: true,
     backgroundColor: panel,
     shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      side: BorderSide(color: borderColor),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
     ),
     builder: (_) => ProfileSheet(userId: userId, seed: seed),
   );
@@ -139,7 +138,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
                   const SizedBox(height: 18),
                   Row(children: [
                     Stack(children: [
-                      avatar(user.displayName, user.avatarColor, radius: 34),
+                      avatar(user.displayName, user.avatarColor, radius: 38),
                       Positioned(
                         right: 1,
                         bottom: 1,
@@ -162,10 +161,11 @@ class _ProfileSheetState extends State<ProfileSheet> {
                           Text(user.displayName,
                               style: const TextStyle(
                                   fontSize: 21, fontWeight: FontWeight.w900)),
-                          Text(
-                              '@${user.username}${online ? ' • online' : ''}',
-                              style: TextStyle(
-                                  color: online ? lime : muted, fontSize: 13)),
+                          Text('@${user.username}',
+                              style: const TextStyle(
+                                  color: muted,
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w700)),
                         ],
                       ),
                     ),
@@ -219,15 +219,29 @@ class _ProfileSheetState extends State<ProfileSheet> {
                       Text(user.bio,
                           style: const TextStyle(fontSize: 15, height: 1.35))
                     else if (isSelf)
-                      const Text('Add a bio so friends know your style 🎲',
+                      const Text('✨ Add a bio…',
                           style: TextStyle(color: muted, fontSize: 14)),
                     const SizedBox(height: 16),
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        _stat('${user.points}', 'points'),
-                        _stat('${user.wins}', 'wins'),
-                        _stat('${user.gamesPlayed}', 'games'),
+                        StatPill(
+                            emoji: '⭐',
+                            value: '${user.points}',
+                            color: gold,
+                            semanticsLabel: 'points'),
+                        const SizedBox(width: 10),
+                        StatPill(
+                            emoji: '🏆',
+                            value: '${user.wins}',
+                            color: coral,
+                            semanticsLabel: 'wins'),
+                        const SizedBox(width: 10),
+                        StatPill(
+                            emoji: '🎲',
+                            value: '${user.gamesPlayed}',
+                            color: sky,
+                            semanticsLabel: 'games'),
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -249,7 +263,7 @@ class _ProfileSheetState extends State<ProfileSheet> {
             _editing = true;
           }),
           icon: const Icon(Icons.edit, size: 17),
-          label: const Text('Edit profile'),
+          label: const Text('Edit'),
         ),
       ];
     }
@@ -272,14 +286,14 @@ class _ProfileSheetState extends State<ProfileSheet> {
                 ? null
                 : () => _act((s) => s.acceptFriend(_friendshipId!)),
             icon: const Icon(Icons.person_add_alt, size: 18),
-            label: const Text('Accept friend request'),
+            label: const Text('Accept'),
           ),
         ];
       case 'OUTGOING':
         return [
           const OutlinedButton(
             onPressed: null,
-            child: Text('Friend request sent'),
+            child: Text('Sent ✓'),
           ),
         ];
       default:
@@ -289,16 +303,9 @@ class _ProfileSheetState extends State<ProfileSheet> {
                 ? null
                 : () => _act((s) => s.requestFriend(user.username)),
             icon: const Icon(Icons.person_add_alt, size: 18),
-            label: const Text('Add friend'),
+            label: const Text('Add'),
           ),
         ];
     }
   }
-
-  Widget _stat(String value, String label) => Column(children: [
-        Text(value,
-            style: const TextStyle(
-                fontSize: 21, fontWeight: FontWeight.w900, color: lime)),
-        Text(label, style: const TextStyle(color: muted, fontSize: 12)),
-      ]);
 }

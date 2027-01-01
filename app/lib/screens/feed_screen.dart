@@ -18,8 +18,8 @@ class _FeedScreenState extends State<FeedScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-        (_) => context.read<AppState>().refreshFeed());
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => context.read<AppState>().refreshFeed());
   }
 
   @override
@@ -27,48 +27,59 @@ class _FeedScreenState extends State<FeedScreen> {
     final state = context.watch<AppState>();
     return RefreshIndicator(
       onRefresh: state.refreshFeed,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('Player feed',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  TextField(
-                    controller: composer,
-                    maxLines: 3,
-                    maxLength: 1000,
-                    decoration: const InputDecoration(
-                        hintText: 'Trash talk, match results, challenges…',
-                        counterText: ''),
-                  ),
-                  const SizedBox(height: 10),
-                  FilledButton(
-                    onPressed: () async {
-                      if (composer.text.trim().isEmpty) return;
-                      await state.createPost(composer.text.trim());
-                      composer.clear();
-                    },
-                    child: const Text('Post'),
-                  ),
-                ],
+      child: PlayfulBackground(
+        accent: coral,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          children: [
+            const SectionHeader(
+                icon: Icons.local_fire_department, color: coral, label: 'Feed'),
+            const SizedBox(height: 16),
+            Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+              if (state.me != null) UserAvatar(user: state.me!, radius: 20),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextField(
+                  controller: composer,
+                  maxLines: 3,
+                  minLines: 1,
+                  maxLength: 1000,
+                  decoration: const InputDecoration(
+                      hintText: 'Say something… 💬', counterText: ''),
+                ),
               ),
-            ),
-          ),
-          ...state.feed.map((post) => _PostCard(post: post)),
-          if (state.feed.isEmpty)
-            const Padding(
-              padding: EdgeInsets.all(24),
-              child: Text('Nothing here yet — win a game or post something!',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: muted)),
-            ),
-        ],
+              const SizedBox(width: 10),
+              Semantics(
+                button: true,
+                label: 'Post',
+                child: PressableScale(
+                  onTap: () async {
+                    if (composer.text.trim().isEmpty) return;
+                    await state.createPost(composer.text.trim());
+                    composer.clear();
+                  },
+                  child: Container(
+                    width: 52,
+                    height: 52,
+                    decoration: const BoxDecoration(
+                        color: coral, shape: BoxShape.circle),
+                    child:
+                        const Icon(Icons.send, color: Colors.black, size: 24),
+                  ),
+                ),
+              ),
+            ]),
+            const SizedBox(height: 18),
+            ...state.feed.map((post) => _PostCard(post: post)),
+            if (state.feed.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Text('🦗',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 44)),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -95,104 +106,132 @@ class _PostCardState extends State<_PostCard> {
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
     final post = widget.post;
-    return Card(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-            color: post.kind == 'match-result' ? lime : borderColor),
+    final isResult = post.kind == 'match-result';
+    return Container(
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: isResult
+            ? gold.withValues(alpha: 0.10)
+            : panel.withValues(alpha: 0.92),
+        borderRadius: BorderRadius.circular(28),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(children: [
-              UserAvatar(user: post.author),
-              const SizedBox(width: 10),
-              InkWell(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(children: [
+            UserAvatar(user: post.author, radius: 21),
+            const SizedBox(width: 10),
+            Expanded(
+              child: InkWell(
                 onTap: () =>
                     openProfile(context, post.author.id, seed: post.author),
-                child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(post.author.displayName,
-                          style: const TextStyle(fontWeight: FontWeight.w900)),
-                      Text(
-                          '@${post.author.username} • ${post.author.points} pts',
-                          style:
-                              const TextStyle(color: muted, fontSize: 12)),
-                    ]),
+                child: Text(post.author.displayName,
+                    style: const TextStyle(
+                        fontWeight: FontWeight.w900, fontSize: 16)),
               ),
-            ]),
-            const SizedBox(height: 10),
-            Text(post.text, style: const TextStyle(fontSize: 15.5)),
-            const SizedBox(height: 10),
-            Row(children: [
-              OutlinedButton.icon(
-                onPressed: () => state.toggleLike(post),
-                icon: Text(post.likedByMe ? '❤️' : '🤍'),
-                label: Text('${post.likes}'),
+            ),
+            if (isResult) const Text('🏆', style: TextStyle(fontSize: 22)),
+          ]),
+          const SizedBox(height: 10),
+          Text(post.text, style: const TextStyle(fontSize: 16, height: 1.35)),
+          const SizedBox(height: 12),
+          Row(children: [
+            Semantics(
+              button: true,
+              label: post.likedByMe ? 'Unlike' : 'Like',
+              child: PressableScale(
+                onTap: () => state.toggleLike(post),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Icon(post.likedByMe ? Icons.favorite : Icons.favorite_border,
+                      color: pink, size: 26),
+                  const SizedBox(width: 5),
+                  Text('${post.likes}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, color: pink)),
+                ]),
               ),
-              const SizedBox(width: 8),
-              OutlinedButton.icon(
-                onPressed: () async {
+            ),
+            const SizedBox(width: 26),
+            Semantics(
+              button: true,
+              label: 'Comments',
+              child: PressableScale(
+                onTap: () async {
                   setState(() => showComments = !showComments);
                   if (showComments) await _loadComments();
                 },
-                icon: const Text('💬'),
-                label: Text('${post.comments}'),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.mode_comment_outlined,
+                      color: teal, size: 24),
+                  const SizedBox(width: 5),
+                  Text('${post.comments}',
+                      style: const TextStyle(
+                          fontWeight: FontWeight.w900, color: teal)),
+                ]),
               ),
-            ]),
-            if (showComments) ...[
-              const Divider(color: borderColor),
-              ...comments.map((c) {
-                final author = User.fromJson(
-                    Map<String, dynamic>.from(c['author'] as Map));
-                return Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      UserAvatar(user: author, radius: 14),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: RichText(
-                          text: TextSpan(children: [
-                            TextSpan(
-                                text: '${author.displayName} ',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800)),
-                            TextSpan(text: c['text'] as String? ?? ''),
-                          ]),
-                        ),
+            ),
+          ]),
+          if (showComments) ...[
+            const SizedBox(height: 14),
+            ...comments.map((c) {
+              final author =
+                  User.fromJson(Map<String, dynamic>.from(c['author'] as Map));
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    UserAvatar(user: author, radius: 14),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: RichText(
+                        text: TextSpan(children: [
+                          TextSpan(
+                              text: '${author.displayName} ',
+                              style:
+                                  const TextStyle(fontWeight: FontWeight.w800)),
+                          TextSpan(text: c['text'] as String? ?? ''),
+                        ]),
                       ),
-                    ],
-                  ),
-                );
-              }),
-              Row(children: [
-                Expanded(
-                  child: TextField(
-                    controller: commentInput,
-                    maxLength: 500,
-                    decoration: const InputDecoration(
-                        hintText: 'Add a comment…', counterText: ''),
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                FilledButton(
-                  onPressed: () async {
+              );
+            }),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: commentInput,
+                  maxLength: 500,
+                  decoration:
+                      const InputDecoration(hintText: '💬 …', counterText: ''),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Semantics(
+                button: true,
+                label: 'Reply',
+                child: PressableScale(
+                  onTap: () async {
                     if (commentInput.text.trim().isEmpty) return;
                     await state.addComment(post, commentInput.text.trim());
                     commentInput.clear();
                     await _loadComments();
                   },
-                  child: const Text('Reply'),
+                  child: Container(
+                    width: 46,
+                    height: 46,
+                    decoration: const BoxDecoration(
+                        color: teal, shape: BoxShape.circle),
+                    child:
+                        const Icon(Icons.send, color: Colors.black, size: 21),
+                  ),
                 ),
-              ]),
-            ],
+              ),
+            ]),
           ],
-        ),
+        ],
       ),
     );
   }

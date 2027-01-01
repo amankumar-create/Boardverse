@@ -28,7 +28,7 @@ class _LobbyScreenState extends State<LobbyScreen> {
       context: context,
       backgroundColor: panel,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
       ),
       builder: (_) => _GameSheet(
         game: game,
@@ -62,101 +62,157 @@ class _LobbyScreenState extends State<LobbyScreen> {
               : constraints.maxWidth < 900
                   ? 3
                   : 4;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              const Text('Pick your game',
-                  style:
-                      TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-              const SizedBox(height: 12),
-              if (state.games.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(24),
-                  child:
-                      Center(child: CircularProgressIndicator(color: lime)),
-                )
-              else
-                GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: columns,
-                    crossAxisSpacing: 12,
-                    mainAxisSpacing: 12,
-                    childAspectRatio: 1,
+          return PlayfulBackground(
+            accent: lime,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              children: [
+                const SectionHeader(
+                    icon: Icons.sports_esports, color: lime, label: 'Play'),
+                const SizedBox(height: 14),
+                if (state.games.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.all(24),
+                    child:
+                        Center(child: CircularProgressIndicator(color: lime)),
+                  )
+                else
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: columns,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1,
+                    ),
+                    itemCount: state.games.length,
+                    itemBuilder: (_, i) => GameTile(
+                      game: state.games[i],
+                      onTap: () => _openGameSheet(state.games[i]),
+                    ),
                   ),
-                  itemCount: state.games.length,
-                  itemBuilder: (_, i) => GameTile(
-                    game: state.games[i],
-                    onTap: () => _openGameSheet(state.games[i]),
+                const SizedBox(height: 22),
+                // Join by code: one pill input + one round go button.
+                Row(children: [
+                  Expanded(
+                    child: TextField(
+                      controller: joinCode,
+                      textCapitalization: TextCapitalization.characters,
+                      maxLength: 6,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 18,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 3),
+                      decoration: const InputDecoration(
+                        hintText: 'CODE',
+                        counterText: '',
+                        prefixIcon: Icon(Icons.key, color: orange),
+                      ),
+                      onSubmitted: (_) => _join(state),
+                    ),
                   ),
-                ),
-              const SizedBox(height: 20),
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Text('Join a room',
-                          style: TextStyle(
-                              fontSize: 17, fontWeight: FontWeight.w900)),
-                      const SizedBox(height: 10),
-                      Row(children: [
-                        Expanded(
-                          child: TextField(
-                            controller: joinCode,
-                            textCapitalization: TextCapitalization.characters,
-                            maxLength: 6,
-                            decoration: const InputDecoration(
-                                labelText: 'Room code', counterText: ''),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        FilledButton(
-                          onPressed: () {
-                            if (joinCode.text.trim().isEmpty) return;
-                            state.joinRoom(joinCode.text);
-                            widget.onEnterRoom();
-                          },
-                          child: const Text('Join'),
-                        ),
-                      ]),
-                      const SizedBox(height: 16),
-                      const Text('Open rooms (live)',
-                          style: TextStyle(
-                              fontSize: 17, fontWeight: FontWeight.w900)),
-                      const SizedBox(height: 6),
-                      if (state.openRooms.isEmpty)
-                        const Text('No open rooms right now — create one above.',
-                            style: TextStyle(color: muted)),
-                      ...state.openRooms.map((room) => ListTile(
-                            contentPadding: EdgeInsets.zero,
-                            leading: const Text('🎲',
-                                style: TextStyle(fontSize: 22)),
-                            title: Text('${room.gameName} • ${room.code}',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800)),
-                            subtitle: Text(
-                                '${room.seats.length}/${room.maxPlayers} players • host ${room.seats.isEmpty ? '' : room.seats.first.displayName}',
-                                style: const TextStyle(color: muted)),
-                            trailing: FilledButton(
-                              onPressed: () {
+                  const SizedBox(width: 10),
+                  Semantics(
+                    button: true,
+                    label: 'Join room',
+                    child: PressableScale(
+                      onTap: () => _join(state),
+                      child: Container(
+                        width: 56,
+                        height: 56,
+                        decoration: const BoxDecoration(
+                            color: orange, shape: BoxShape.circle),
+                        child: const Icon(Icons.arrow_forward,
+                            color: Colors.black, size: 27),
+                      ),
+                    ),
+                  ),
+                ]),
+                if (state.openRooms.isNotEmpty) ...[
+                  const SizedBox(height: 22),
+                  const SectionHeader(
+                      icon: Icons.bolt, color: orange, label: 'Live'),
+                  const SizedBox(height: 12),
+                  // Open rooms as tappable avatar chips, not text rows.
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: [
+                      for (final room in state.openRooms)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 12),
+                          child: Semantics(
+                            button: true,
+                            label:
+                                'Join ${room.gameName} room ${room.code}, ${room.seats.length} of ${room.maxPlayers} players',
+                            child: PressableScale(
+                              onTap: () {
                                 state.joinRoom(room.code);
                                 widget.onEnterRoom();
                               },
-                              child: const Text('Join'),
+                              child: Container(
+                                width: 118,
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: gameAccent(room.gameId)
+                                      .withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(24),
+                                ),
+                                child: Column(children: [
+                                  Text(
+                                      state.games
+                                          .where((g) => g.id == room.gameId)
+                                          .map((g) => g.icon)
+                                          .firstWhere((_) => true,
+                                              orElse: () => '🎲'),
+                                      style: const TextStyle(fontSize: 30)),
+                                  const SizedBox(height: 6),
+                                  // Seat dots: filled = taken.
+                                  Wrap(
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      for (var i = 0; i < room.maxPlayers; i++)
+                                        Container(
+                                          width: 9,
+                                          height: 9,
+                                          margin: const EdgeInsets.symmetric(
+                                              horizontal: 2),
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: i < room.seats.length
+                                                ? gameAccent(room.gameId)
+                                                : panel2,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(room.code,
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 2,
+                                          color: gameAccent(room.gameId))),
+                                ]),
+                              ),
                             ),
-                          )),
-                    ],
+                          ),
+                        ),
+                    ]),
                   ),
-                ),
-              ),
-            ],
+                ],
+              ],
+            ),
           );
         },
       ),
     );
+  }
+
+  void _join(AppState state) {
+    if (joinCode.text.trim().isEmpty) return;
+    state.joinRoom(joinCode.text);
+    widget.onEnterRoom();
   }
 }
 
@@ -183,9 +239,7 @@ class _GameSheetState extends State<_GameSheet> {
   @override
   Widget build(BuildContext context) {
     final game = widget.game;
-    final sizes = [
-      for (var n = game.minPlayers; n <= game.maxPlayers; n++) n
-    ];
+    final sizes = [for (var n = game.minPlayers; n <= game.maxPlayers; n++) n];
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
@@ -205,24 +259,28 @@ class _GameSheetState extends State<_GameSheet> {
             ),
             const SizedBox(height: 16),
             Row(children: [
-              Expanded(
-                child: Text(game.name,
-                    style: const TextStyle(
-                        fontSize: 21, fontWeight: FontWeight.w900)),
+              Container(
+                width: 62,
+                height: 62,
+                decoration: BoxDecoration(
+                  color: gameAccent(game.id).withValues(alpha: 0.18),
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: Text(game.icon, style: const TextStyle(fontSize: 32)),
               ),
-              Text(
-                game.minPlayers == game.maxPlayers
-                    ? '${game.minPlayers} players'
-                    : '${game.minPlayers}–${game.maxPlayers} players',
-                style: const TextStyle(
-                    color: lime, fontWeight: FontWeight.w700, fontSize: 12),
-              ),
+              const SizedBox(width: 14),
+              Text(game.name,
+                  style: const TextStyle(
+                      fontSize: 24, fontWeight: FontWeight.w900)),
             ]),
-            const SizedBox(height: 6),
-            Text(game.description, style: const TextStyle(color: muted)),
-            const SizedBox(height: 18),
-            const Text('Room size',
-                style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+            const SizedBox(height: 20),
+            const Row(children: [
+              Icon(Icons.people, color: sky, size: 19),
+              SizedBox(width: 6),
+              Text('Players',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+            ]),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -230,7 +288,7 @@ class _GameSheetState extends State<_GameSheet> {
                   Expanded(
                     child: _SizeOption(
                       label: '$n',
-                      sublabel: n == 2 ? '1v1' : '$n players',
+                      sublabel: '👤' * (n > 4 ? 4 : n) + (n > 4 ? '+' : ''),
                       selected: roomSize == n,
                       onTap: () => setState(() => roomSize = n),
                     ),
@@ -241,8 +299,13 @@ class _GameSheetState extends State<_GameSheet> {
             ),
             if (game.id == 'punchline') ...[
               const SizedBox(height: 18),
-              const Text('Rounds',
-                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              const Row(children: [
+                Icon(Icons.replay, color: pink, size: 19),
+                SizedBox(width: 6),
+                Text('Rounds',
+                    style:
+                        TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
+              ]),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -250,7 +313,7 @@ class _GameSheetState extends State<_GameSheet> {
                     Expanded(
                       child: _SizeOption(
                         label: '$n',
-                        sublabel: n == 5 ? 'classic' : '$n rounds',
+                        sublabel: n == 5 ? '⭐' : '🔁',
                         selected: rounds == n,
                         onTap: () => setState(() => rounds = n),
                       ),
@@ -260,24 +323,63 @@ class _GameSheetState extends State<_GameSheet> {
                 ],
               ),
             ],
-            const SizedBox(height: 18),
-            FilledButton.icon(
-              onPressed: () => widget.onPlayAi(roomSize, rounds),
-              icon: const Text('🤖'),
-              label: Text(roomSize > 2
-                  ? 'Play with AI (you + ${roomSize - 1} bots)'
-                  : 'Play with AI'),
-              style: FilledButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14)),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () => widget.onCreateRoom(roomSize, rounds),
-              icon: const Text('👥'),
-              label: const Text('Create room & share code'),
-              style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 14)),
-            ),
+            const SizedBox(height: 22),
+            Row(children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: roomSize > 2
+                      ? 'Play with AI, you plus ${roomSize - 1} bots'
+                      : 'Play with AI',
+                  child: PressableScale(
+                    onTap: () => widget.onPlayAi(roomSize, rounds),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      decoration: BoxDecoration(
+                        color: lime,
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: Column(children: [
+                        const Text('🤖', style: TextStyle(fontSize: 34)),
+                        const SizedBox(height: 4),
+                        Text(
+                            roomSize > 2 ? 'AI ×${roomSize - 1}' : 'Play vs AI',
+                            style: const TextStyle(
+                                color: Colors.black,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: 'Create room and share code',
+                  child: PressableScale(
+                    onTap: () => widget.onCreateRoom(roomSize, rounds),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      decoration: BoxDecoration(
+                        color: gameAccent(game.id),
+                        borderRadius: BorderRadius.circular(24),
+                      ),
+                      child: const Column(children: [
+                        Text('👥', style: TextStyle(fontSize: 34)),
+                        SizedBox(height: 4),
+                        Text('Friends',
+                            style: TextStyle(
+                                color: Colors.black,
+                                fontWeight: FontWeight.w900,
+                                fontSize: 15)),
+                      ]),
+                    ),
+                  ),
+                ),
+              ),
+            ]),
           ],
         ),
       ),
@@ -300,16 +402,15 @@ class _SizeOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: selected ? lime : panel2,
-      borderRadius: BorderRadius.circular(14),
+      color: selected ? sky : panel2,
+      borderRadius: BorderRadius.circular(20),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 10),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: selected ? lime : borderColor),
+            borderRadius: BorderRadius.circular(20),
           ),
           child: Column(children: [
             Text(label,
@@ -319,7 +420,7 @@ class _SizeOption extends StatelessWidget {
                     color: selected ? Colors.black : Colors.white)),
             Text(sublabel,
                 style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 10,
                     fontWeight: FontWeight.w700,
                     color: selected ? Colors.black54 : muted)),
           ]),

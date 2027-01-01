@@ -7,8 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 
-GameInfo _game(String id, String name, int min, int max) =>
-    GameInfo.fromJson({
+GameInfo _game(String id, String name, int min, int max) => GameInfo.fromJson({
       'id': id,
       'name': name,
       'description': 'desc $name',
@@ -66,8 +65,8 @@ void main() {
     expect(nameRect.bottom, greaterThan(tileRect.center.dy));
     expect(tileRect.width, greaterThan(150)); // 2-col grid on phone
 
-    expect(find.text('Join a room'), findsOneWidget);
-    expect(find.text('Open rooms (live)'), findsOneWidget);
+    expect(find.bySemanticsLabel('Join room'), findsOneWidget);
+    expect(find.text('CODE'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -82,17 +81,17 @@ void main() {
     await tester.tap(find.text('Ludo'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Room size'), findsOneWidget);
+    expect(find.text('Players'), findsOneWidget);
     expect(find.text('2'), findsOneWidget);
     expect(find.text('3'), findsOneWidget);
     expect(find.text('4'), findsOneWidget);
-    expect(find.text('Play with AI'), findsOneWidget);
-    expect(find.text('Create room & share code'), findsOneWidget);
+    expect(find.text('Play vs AI'), findsOneWidget);
+    expect(find.text('Friends'), findsOneWidget);
 
     // Picking 4 updates the AI button to show bot count.
     await tester.tap(find.text('4'));
     await tester.pumpAndSettle();
-    expect(find.text('Play with AI (you + 3 bots)'), findsOneWidget);
+    expect(find.text('AI ×3'), findsOneWidget);
   });
 
   testWidgets('2P game sheet still offers AI vs create room', (tester) async {
@@ -105,17 +104,16 @@ void main() {
 
     await tester.tap(find.text('Chess'));
     await tester.pumpAndSettle();
-    expect(find.text('Room size'), findsOneWidget);
-    expect(find.text('Play with AI'), findsOneWidget);
+    expect(find.text('Players'), findsOneWidget);
+    expect(find.text('Play vs AI'), findsOneWidget);
 
-    await tester.tap(find.text('Create room & share code'));
+    await tester.tap(find.text('Friends'));
     await tester.pumpAndSettle();
     expect(entered, isTrue);
-    expect(find.text('Room size'), findsNothing); // sheet dismissed
+    expect(find.text('Players'), findsNothing); // sheet dismissed
   });
 
-  testWidgets('wide layout uses more columns without overflow',
-      (tester) async {
+  testWidgets('wide layout uses more columns without overflow', (tester) async {
     tester.view.physicalSize = const Size(1280, 800);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);

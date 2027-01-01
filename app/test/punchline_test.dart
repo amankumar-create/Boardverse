@@ -13,9 +13,27 @@ Room roomWith(Map<String, dynamic> state) => Room.fromJson({
       'minPlayers': 3,
       'maxPlayers': 8,
       'seats': [
-        {'id': '1', 'displayName': 'Aman', 'bot': false, 'online': true, 'avatarColor': '#B4FF39'},
-        {'id': '2', 'displayName': 'Priya', 'bot': false, 'online': true, 'avatarColor': '#FFD23F'},
-        {'id': 'bot-x-0', 'displayName': 'BoardBot 🤖', 'bot': true, 'online': true, 'avatarColor': '#9AA58A'},
+        {
+          'id': '1',
+          'displayName': 'Aman',
+          'bot': false,
+          'online': true,
+          'avatarColor': '#B4FF39'
+        },
+        {
+          'id': '2',
+          'displayName': 'Priya',
+          'bot': false,
+          'online': true,
+          'avatarColor': '#FFD23F'
+        },
+        {
+          'id': 'bot-x-0',
+          'displayName': 'BoardBot 🤖',
+          'bot': true,
+          'online': true,
+          'avatarColor': '#9AA58A'
+        },
       ],
       'state': state,
     });
@@ -31,8 +49,7 @@ Map<String, dynamic> baseState(String phase) => {
       'totalRounds': 5,
       'question': 'What would be the worst superpower to have?',
       'category': 'Absurd hypotheticals',
-      'phaseDeadline':
-          DateTime.now().millisecondsSinceEpoch + 60000,
+      'phaseDeadline': DateTime.now().millisecondsSinceEpoch + 60000,
       'phaseDurationMs': 60000,
       'phaseSeq': 1,
       'submittedCount': 0,
@@ -71,11 +88,15 @@ void main() {
     Map<String, dynamic>? sent;
     await pump(tester, roomWith(baseState('ANSWER')), (m) => sent = m);
     expect(find.textContaining('worst superpower'), findsOneWidget);
-    expect(find.text('Submit answer'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Invisibility, but only when embarrassed');
+    expect(find.text('Submit 🚀'), findsOneWidget);
+    await tester.enterText(
+        find.byType(TextField), 'Invisibility, but only when embarrassed');
     await tester.pump();
-    await tester.tap(find.text('Submit answer'));
-    expect(sent, {'action': 'submit', 'text': 'Invisibility, but only when embarrassed'});
+    await tester.tap(find.text('Submit 🚀'));
+    expect(sent, {
+      'action': 'submit',
+      'text': 'Invisibility, but only when embarrassed'
+    });
   });
 
   testWidgets('submitted state shows own answer and waiting count',
@@ -105,7 +126,7 @@ void main() {
         reason: 'own answer never shown for voting');
     await tester.tap(find.text('bot answer'));
     await tester.pump();
-    await tester.tap(find.text('Lock in my vote'));
+    await tester.tap(find.text('Vote 🗳️'));
     expect(sent, {'action': 'vote', 'answerId': 'a2'});
   });
 
@@ -113,8 +134,20 @@ void main() {
       (tester) async {
     final state = baseState('RESULTS')
       ..['results'] = [
-        {'authorId': '2', 'text': 'priya answer', 'votes': 2, 'points': 5, 'winner': true},
-        {'authorId': '1', 'text': 'aman answer', 'votes': 1, 'points': 2, 'winner': false},
+        {
+          'authorId': '2',
+          'text': 'priya answer',
+          'votes': 2,
+          'points': 5,
+          'winner': true
+        },
+        {
+          'authorId': '1',
+          'text': 'aman answer',
+          'votes': 1,
+          'points': 2,
+          'winner': false
+        },
       ]
       ..['standings'] = [
         {'playerId': '2', 'score': 5, 'roundsWon': 1, 'totalVotes': 2},
@@ -126,7 +159,7 @@ void main() {
     expect(find.text('Priya'), findsWidgets);
     expect(find.textContaining('2 votes'), findsOneWidget);
     expect(find.textContaining('+5 pts'), findsOneWidget);
-    expect(find.text('Scores'), findsOneWidget);
+    expect(find.text('⭐ Scores'), findsOneWidget);
   });
 
   testWidgets('final shows joint winners and rankings', (tester) async {

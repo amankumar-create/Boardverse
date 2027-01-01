@@ -135,10 +135,12 @@ class _RoomScreenState extends State<RoomScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             if (room.isWaiting) ...[
-                              Text(
-                                  'Waiting for players (${room.seats.length}/${room.maxPlayers}, need ${room.minPlayers} to start)…',
+                              Text('⏳ ${room.seats.length}/${room.maxPlayers}',
                                   textAlign: TextAlign.center,
-                                  style: const TextStyle(color: muted)),
+                                  style: const TextStyle(
+                                      color: orange,
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.w900)),
                               const SizedBox(height: 8),
                               if (iAmHost)
                                 FilledButton(
@@ -146,12 +148,12 @@ class _RoomScreenState extends State<RoomScreen> {
                                       room.seats.length >= room.minPlayers
                                           ? state.startGame
                                           : null,
-                                  child: const Text('▶ Start game'),
+                                  child: const Text('▶ Start'),
                                 )
                               else
-                                const Text('Waiting for the host to start…',
+                                const Text('⏳',
                                     textAlign: TextAlign.center,
-                                    style: TextStyle(color: muted)),
+                                    style: TextStyle(fontSize: 22)),
                               const SizedBox(height: 10),
                             ],
                             if (room.isFinished)
@@ -167,10 +169,10 @@ class _RoomScreenState extends State<RoomScreen> {
                                             ? ((room.state?['winners'] as List?)
                                                         ?.isNotEmpty ==
                                                     true
-                                                ? '🏆 Joint winners!'
+                                                ? '🎉🏆 Joint winners!'
                                                 : '🤝 It\'s a draw!')
                                             : winnerSeat.id == me.id
-                                                ? '🏆 You win! +100 pts'
+                                                ? '🎉🏆 You win! +100 ⭐'
                                                 : '🏆 ${winnerSeat.displayName} wins',
                                         style: const TextStyle(
                                             fontSize: 17,
@@ -183,7 +185,7 @@ class _RoomScreenState extends State<RoomScreen> {
                                         state.leaveRoom();
                                         widget.onLeave();
                                       },
-                                      child: const Text('Back to lobby'),
+                                      child: const Text('🏠 Lobby'),
                                     ),
                                   ]),
                                 ),
@@ -227,20 +229,21 @@ class _RoomScreenState extends State<RoomScreen> {
           child: Text(room.gameName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style:
-                  const TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
+              style: TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
+                  color: gameAccent(room.gameId))),
         ),
         const SizedBox(width: 8),
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           decoration: BoxDecoration(
-            color: panel,
+            color: gameAccent(room.gameId).withValues(alpha: 0.16),
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: borderColor),
           ),
           child: Text(room.code,
-              style: const TextStyle(
-                  color: lime,
+              style: TextStyle(
+                  color: gameAccent(room.gameId),
                   fontWeight: FontWeight.w900,
                   letterSpacing: 2,
                   fontSize: 12.5)),
@@ -283,36 +286,36 @@ class _RoomScreenState extends State<RoomScreen> {
             onTap: seat.bot ? null : () => openProfile(context, seat.id),
             borderRadius: BorderRadius.circular(999),
             child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-            decoration: BoxDecoration(
-              color: panel,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(
-                  color: isTurn ? lime : borderColor, width: isTurn ? 1.6 : 1),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              avatar(seat.displayName, seat.avatarColor, radius: 10),
-              const SizedBox(width: 3),
-              Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: seatColors[i % seatColors.length])),
-              const SizedBox(width: 6),
-              Text(seat.displayName,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w800,
-                      color: isTurn ? lime : null)),
-              const SizedBox(width: 6),
-              Container(
-                  width: 7,
-                  height: 7,
-                  decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: seat.online ? lime : Colors.grey)),
-            ]),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+              decoration: BoxDecoration(
+                color: isTurn
+                    ? seatColors[i % seatColors.length]
+                    : seatColors[i % seatColors.length].withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                avatar(seat.displayName, seat.avatarColor, radius: 10),
+                const SizedBox(width: 3),
+                Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: seatColors[i % seatColors.length])),
+                const SizedBox(width: 6),
+                Text(seat.displayName,
+                    style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: isTurn ? Colors.black : null)),
+                const SizedBox(width: 6),
+                Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: seat.online ? lime : Colors.grey)),
+              ]),
             ),
           );
         },
@@ -337,7 +340,7 @@ class _RoomScreenState extends State<RoomScreen> {
                 strokeWidth: 2, color: Color(0xFFFFB020))),
         SizedBox(width: 8),
         Flexible(
-          child: Text('Reconnecting… chat will send once you are back.',
+          child: Text('Reconnecting…',
               style: TextStyle(color: Color(0xFFFFB020), fontSize: 13)),
         ),
       ]),
@@ -378,9 +381,9 @@ class _RoomScreenState extends State<RoomScreen> {
           children: [
             if (_chatExpanded) ...[
               Row(children: [
-                const Icon(Icons.chat_bubble_outline, size: 17, color: lime),
+                const Icon(Icons.chat_bubble, size: 17, color: teal),
                 const SizedBox(width: 7),
-                const Text('Room chat',
+                const Text('Chat',
                     style:
                         TextStyle(fontSize: 14.5, fontWeight: FontWeight.w900)),
                 const Spacer(),
@@ -403,8 +406,7 @@ class _RoomScreenState extends State<RoomScreen> {
                           children: [
                             Icon(Icons.forum_outlined, size: 32, color: muted),
                             SizedBox(height: 8),
-                            Text('No messages yet — say gg 👋',
-                                style: TextStyle(color: muted)),
+                            Text('👋 gg', style: TextStyle(color: muted)),
                           ],
                         ),
                       )
@@ -513,4 +515,3 @@ class _RoomScreenState extends State<RoomScreen> {
     chatInput.clear();
   }
 }
-

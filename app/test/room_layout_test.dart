@@ -72,7 +72,7 @@ void main() {
     // Chat collapsed: input visible with last-message hint, history hidden.
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('gl hf'), findsNothing);
-    expect(find.text('Room chat'), findsNothing);
+    expect(find.text('Chat'), findsNothing);
     // Input bar pinned near the bottom.
     expect(
         tester.getBottomLeft(find.byType(TextField)).dy, greaterThan(844 - 90));
@@ -84,7 +84,7 @@ void main() {
     // Expand chat via the chat icon; history appears, board shrinks.
     await tester.tap(find.byIcon(Icons.chat_bubble_outline));
     await tester.pumpAndSettle();
-    expect(find.text('Room chat'), findsOneWidget);
+    expect(find.text('Chat'), findsOneWidget);
     expect(find.text('gl hf'), findsOneWidget);
     expect(tester.getSize(board).width, lessThan(390));
 

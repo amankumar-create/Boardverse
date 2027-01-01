@@ -103,7 +103,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
           ),
           child: Text('Round $round/$total',
               style: const TextStyle(
-                  color: lime, fontWeight: FontWeight.w800, fontSize: 12)),
+                  color: pink, fontWeight: FontWeight.w800, fontSize: 12)),
         ),
         const SizedBox(width: 8),
         Expanded(
@@ -127,8 +127,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
   Widget _countdown() {
     final deadline = (state['phaseDeadline'] as num?)?.toInt() ?? 0;
     final duration = (state['phaseDurationMs'] as num?)?.toInt() ?? 0;
-    final remainingMs =
-        deadline - DateTime.now().millisecondsSinceEpoch;
+    final remainingMs = deadline - DateTime.now().millisecondsSinceEpoch;
     final seconds = remainingMs <= 0 ? 0 : (remainingMs / 1000).ceil();
     final fraction =
         duration <= 0 ? 0.0 : (remainingMs / duration).clamp(0.0, 1.0);
@@ -142,7 +141,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
               minHeight: 8,
               backgroundColor: panel2,
               valueColor: AlwaysStoppedAnimation(
-                  seconds <= 5 ? const Color(0xFFFF5D5D) : lime),
+                  seconds <= 5 ? const Color(0xFFFF5D5D) : pink),
             ),
           ),
         ),
@@ -150,7 +149,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
         Text('${seconds}s',
             style: TextStyle(
                 fontWeight: FontWeight.w900,
-                color: seconds <= 5 ? const Color(0xFFFF5D5D) : lime)),
+                color: seconds <= 5 ? const Color(0xFFFF5D5D) : pink)),
       ],
     );
   }
@@ -161,22 +160,20 @@ class _PunchlineViewState extends State<_PunchlineView> {
       decoration: BoxDecoration(
         color: panel,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: lime.withValues(alpha: 0.45), width: 1.4),
+        border: Border.all(color: pink.withValues(alpha: 0.45), width: 1.4),
       ),
       child: Text(
         state['question'] as String? ?? '',
         textAlign: TextAlign.center,
         style: TextStyle(
-            fontSize: big ? 23 : 17,
-            fontWeight: FontWeight.w900,
-            height: 1.25),
+            fontSize: big ? 23 : 17, fontWeight: FontWeight.w900, height: 1.25),
       ),
     );
   }
 
   Widget _waiting(String label, int done) {
-    final total = (state['playerCount'] as num?)?.toInt() ??
-        widget.room.seats.length;
+    final total =
+        (state['playerCount'] as num?)?.toInt() ?? widget.room.seats.length;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -185,10 +182,11 @@ class _PunchlineViewState extends State<_PunchlineView> {
           const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(color: lime, strokeWidth: 2)),
+              child: CircularProgressIndicator(color: pink, strokeWidth: 2)),
           const SizedBox(width: 10),
           Text('$label $done/$total',
-              style: const TextStyle(color: muted, fontWeight: FontWeight.w700)),
+              style:
+                  const TextStyle(color: muted, fontWeight: FontWeight.w700)),
         ],
       ),
     );
@@ -209,14 +207,16 @@ class _PunchlineViewState extends State<_PunchlineView> {
             decoration: BoxDecoration(
               color: panel2,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: lime),
+              border: Border.all(color: pink),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Your answer (anonymous)',
+                const Text('🤫 Your answer',
                     style: TextStyle(
-                        color: lime, fontWeight: FontWeight.w800, fontSize: 12)),
+                        color: pink,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 12)),
                 const SizedBox(height: 4),
                 Text(state['myAnswer'] as String? ?? '',
                     style: const TextStyle(fontSize: 16)),
@@ -244,7 +244,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
                 : () => widget.sendMove(
                     {'action': 'submit', 'text': _answerInput.text.trim()}),
             icon: const Icon(Icons.send),
-            label: const Text('Submit answer'),
+            label: const Text('Submit 🚀'),
             style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14)),
           ),
@@ -267,14 +267,14 @@ class _PunchlineViewState extends State<_PunchlineView> {
       children: [
         _questionCard(big: false),
         const SizedBox(height: 8),
-        const Text('Vote for the funniest — authors are secret 🤫',
+        const Text('😂 Funniest wins',
             textAlign: TextAlign.center,
             style: TextStyle(color: muted, fontWeight: FontWeight.w700)),
         const SizedBox(height: 12),
         if (answers.isEmpty)
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('No answers to vote on this round.',
+            child: Text('🦗',
                 textAlign: TextAlign.center, style: TextStyle(color: muted)),
           ),
         for (final a in answers) ...[
@@ -288,7 +288,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
                 : () => widget.sendMove(
                     {'action': 'vote', 'answerId': _selectedAnswerId}),
             icon: const Icon(Icons.how_to_vote),
-            label: const Text('Lock in my vote'),
+            label: const Text('Vote 🗳️'),
             style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 14)),
           ),
@@ -299,9 +299,10 @@ class _PunchlineViewState extends State<_PunchlineView> {
 
   Widget _answerCard(Json a, String? myVote) {
     final id = a['id'] as String;
-    final selected = myVote == id || (myVote == null && _selectedAnswerId == id);
+    final selected =
+        myVote == id || (myVote == null && _selectedAnswerId == id);
     return Material(
-      color: selected ? lime : panel,
+      color: selected ? pink : panel,
       borderRadius: BorderRadius.circular(16),
       child: InkWell(
         borderRadius: BorderRadius.circular(16),
@@ -312,7 +313,8 @@ class _PunchlineViewState extends State<_PunchlineView> {
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: selected ? lime : borderColor, width: 1.4),
+            border:
+                Border.all(color: selected ? pink : borderColor, width: 1.4),
           ),
           child: Row(
             children: [
@@ -323,8 +325,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
                         fontWeight: FontWeight.w700,
                         color: selected ? Colors.black : Colors.white)),
               ),
-              if (selected)
-                const Icon(Icons.check_circle, color: Colors.black),
+              if (selected) const Icon(Icons.check_circle, color: Colors.black),
             ],
           ),
         ),
@@ -336,23 +337,22 @@ class _PunchlineViewState extends State<_PunchlineView> {
     final results = ((state['results'] as List?) ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
-    final winners = ((state['winners'] as List?) ?? [])
-        .map((e) => '$e')
-        .toList();
+    final winners =
+        ((state['winners'] as List?) ?? []).map((e) => '$e').toList();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
         if (final_) ...[
-          const Text('🎉', textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 44)),
+          const Text('🎉',
+              textAlign: TextAlign.center, style: TextStyle(fontSize: 44)),
           Text(
             winners.length > 1
                 ? 'Joint winners: ${winners.map((id) => seatOf(id)?.displayName ?? id).join(' & ')}'
                 : 'Winner: ${winners.isEmpty ? '—' : seatOf(winners.first)?.displayName ?? winners.first}',
             textAlign: TextAlign.center,
             style: const TextStyle(
-                fontSize: 20, fontWeight: FontWeight.w900, color: lime),
+                fontSize: 20, fontWeight: FontWeight.w900, color: pink),
           ),
           const SizedBox(height: 14),
         ] else ...[
@@ -385,9 +385,10 @@ class _PunchlineViewState extends State<_PunchlineView> {
       decoration: BoxDecoration(
         color: won ? panel2 : panel,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: won ? lime : borderColor, width: won ? 1.8 : 1),
+        border:
+            Border.all(color: won ? pink : borderColor, width: won ? 1.8 : 1),
         boxShadow: won
-            ? [BoxShadow(color: lime.withValues(alpha: 0.25), blurRadius: 14)]
+            ? [BoxShadow(color: pink.withValues(alpha: 0.25), blurRadius: 14)]
             : null,
       ),
       child: Column(
@@ -415,7 +416,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
               if (won) const Text('🏆 ', style: TextStyle(fontSize: 16)),
               Text('$votes ${votes == 1 ? 'vote' : 'votes'} • +$points pts',
                   style: TextStyle(
-                      color: won ? lime : muted, fontWeight: FontWeight.w800)),
+                      color: won ? pink : muted, fontWeight: FontWeight.w800)),
             ],
           ),
           const SizedBox(height: 8),
@@ -444,7 +445,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Scores',
+          const Text('⭐ Scores',
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
           const SizedBox(height: 8),
           for (var i = 0; i < rows.length; i++)
@@ -456,7 +457,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
                       width: 28,
                       child: Text('${i + 1}.',
                           style: TextStyle(
-                              color: i == 0 ? lime : muted,
+                              color: i == 0 ? pink : muted,
                               fontWeight: FontWeight.w900))),
                   Expanded(
                     child: Text(
@@ -473,7 +474,7 @@ class _PunchlineViewState extends State<_PunchlineView> {
                         style: const TextStyle(color: muted, fontSize: 12)),
                   Text('${rows[i]['score']} pts',
                       style: const TextStyle(
-                          color: lime, fontWeight: FontWeight.w900)),
+                          color: pink, fontWeight: FontWeight.w900)),
                 ],
               ),
             ),

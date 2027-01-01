@@ -9,7 +9,7 @@ String chatTime(DateTime t) {
 }
 
 /// One chat message, shared by room chat and personal (DM) chat:
-/// own messages right in lime, theirs left in a dark bubble with avatar +
+/// own messages right in teal, theirs left in a dark bubble with avatar +
 /// name (suppressed when grouped with the previous message).
 class ChatBubble extends StatelessWidget {
   final String text;
@@ -42,7 +42,7 @@ class ChatBubble extends StatelessWidget {
       constraints: BoxConstraints(maxWidth: maxBubble),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
-        color: mine ? lime : panel2,
+        color: mine ? teal : panel2,
         borderRadius: BorderRadius.only(
           topLeft: const Radius.circular(16),
           topRight: const Radius.circular(16),

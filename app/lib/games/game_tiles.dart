@@ -14,65 +14,75 @@ class GameTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black,
-      borderRadius: BorderRadius.circular(20),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        splashColor: lime.withValues(alpha: 0.18),
-        highlightColor: lime.withValues(alpha: 0.08),
-        child: Ink(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: borderColor, width: 1.2),
-          ),
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              CustomPaint(painter: _painterFor(game.id)),
-              // Soft dark gradient so the name stays readable over art.
-              const DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    stops: [0.55, 1.0],
-                    colors: [Colors.transparent, Color(0xB3000000)],
+    final accent = gameAccent(game.id);
+    return PressableScale(
+      onTap: onTap,
+      child: Material(
+        color: Colors.black,
+        borderRadius: BorderRadius.circular(28),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          splashColor: accent.withValues(alpha: 0.22),
+          highlightColor: accent.withValues(alpha: 0.1),
+          child: Ink(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(28),
+              border:
+                  Border.all(color: accent.withValues(alpha: 0.55), width: 2),
+            ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                CustomPaint(painter: _painterFor(game.id)),
+                // Soft dark gradient so the name stays readable over art.
+                const DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: [0.55, 1.0],
+                      colors: [Colors.transparent, Color(0xB3000000)],
+                    ),
                   ),
                 ),
-              ),
-              Positioned(
-                right: 12,
-                bottom: 10,
-                child: Text(
-                  game.name,
-                  textAlign: TextAlign.right,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 0.2,
-                    color: Colors.white,
-                    shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                Positioned(
+                  right: 12,
+                  bottom: 10,
+                  child: Text(
+                    game.name,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 0.2,
+                      color: Colors.white,
+                      shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                    ),
                   ),
                 ),
-              ),
-              Positioned(
-                left: 12,
-                bottom: 11,
-                child: Text(
-                  game.minPlayers == game.maxPlayers
-                      ? '${game.minPlayers}P'
-                      : '${game.minPlayers}–${game.maxPlayers}P',
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w800,
-                    color: lime,
-                    shadows: [Shadow(color: Colors.black, blurRadius: 6)],
+                Positioned(
+                  left: 10,
+                  bottom: 10,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: accent,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '👥 ${game.minPlayers == game.maxPlayers ? game.minPlayers : '${game.minPlayers}–${game.maxPlayers}'}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.black,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -134,8 +144,7 @@ abstract class _TilePainter extends CustomPainter {
     canvas.drawCircle(center + Offset(0, r * 0.14), r,
         fill(Colors.black.withValues(alpha: 0.45)));
     canvas.drawCircle(center, r, fill(color));
-    canvas.drawCircle(
-        center + Offset(-r * 0.32, -r * 0.36), r * 0.3,
+    canvas.drawCircle(center + Offset(-r * 0.32, -r * 0.36), r * 0.3,
         fill(Colors.white.withValues(alpha: 0.35)));
     if (ring != null) {
       canvas.drawCircle(center, r * 0.68, stroke(ring, r * 0.16));
@@ -156,9 +165,7 @@ class _ChessTilePainter extends _TilePainter {
         final light = (r + c).isEven;
         canvas.drawRect(
           Rect.fromLTWH(c * cellW, boardTop + r * cellH, cellW, cellH),
-          fill(light
-              ? const Color(0xFFD8E6A8)
-              : const Color(0xFF3E5216)),
+          fill(light ? const Color(0xFFD8E6A8) : const Color(0xFF3E5216)),
         );
       }
     }
@@ -176,8 +183,8 @@ class _ChessTilePainter extends _TilePainter {
     canvas.drawCircle(Offset(cx * u, (base - h * 0.82) * u), h * 0.2 * u, p);
     final body = Path()
       ..moveTo((cx - h * 0.16) * u, (base - h * 0.62) * u)
-      ..quadraticBezierTo(cx * u, (base - h * 0.72) * u,
-          (cx + h * 0.16) * u, (base - h * 0.62) * u)
+      ..quadraticBezierTo(cx * u, (base - h * 0.72) * u, (cx + h * 0.16) * u,
+          (base - h * 0.62) * u)
       ..lineTo((cx + h * 0.3) * u, base * u)
       ..lineTo((cx - h * 0.3) * u, base * u)
       ..close();
@@ -200,8 +207,8 @@ class _ChessTilePainter extends _TilePainter {
       ..quadraticBezierTo(63 * u, 68 * u, 66 * u, 78 * u)
       ..lineTo(66 * u, 88 * u)
       ..close();
-    canvas.drawPath(
-        k.shift(Offset(1.6 * u, 2 * u)), fill(Colors.black.withValues(alpha: 0.5)));
+    canvas.drawPath(k.shift(Offset(1.6 * u, 2 * u)),
+        fill(Colors.black.withValues(alpha: 0.5)));
     canvas.drawPath(k, fill(lime));
     // Mane ridges + eye + nostril.
     final detail = stroke(const Color(0xFF243300), 2.2 * u);
@@ -243,13 +250,16 @@ class _LudoTilePainter extends _TilePainter {
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Rect.fromLTWH(
-                (pos.dx + 6) * u, (pos.dy + 6) * u, 22 * u, 22 * u),
+            Rect.fromLTWH((pos.dx + 6) * u, (pos.dy + 6) * u, 22 * u, 22 * u),
             Radius.circular(5 * u)),
         fill(const Color(0xFF0B0F04)),
       );
-      for (final d in const [Offset(11.5, 11.5), Offset(22.5, 11.5),
-          Offset(11.5, 22.5), Offset(22.5, 22.5)]) {
+      for (final d in const [
+        Offset(11.5, 11.5),
+        Offset(22.5, 11.5),
+        Offset(11.5, 22.5),
+        Offset(22.5, 22.5)
+      ]) {
         canvas.drawCircle(Offset((pos.dx + d.dx) * u, (pos.dy + d.dy) * u),
             3.4 * u, fill(color));
         canvas.drawCircle(Offset((pos.dx + d.dx) * u, (pos.dy + d.dy) * u),
@@ -262,24 +272,30 @@ class _LudoTilePainter extends _TilePainter {
       for (var j = 0; j < 6; j++) {
         if (i == 1 && j > 0) continue; // coloured home column
         canvas.drawRect(
-            Rect.fromLTWH((41.5 + i * 6) * u, (4 + j * 6) * u, 5.2 * u, 5.2 * u),
+            Rect.fromLTWH(
+                (41.5 + i * 6) * u, (4 + j * 6) * u, 5.2 * u, 5.2 * u),
             cell);
         canvas.drawRect(
-            Rect.fromLTWH((41.5 + i * 6) * u, (60 + j * 6) * u, 5.2 * u, 5.2 * u),
+            Rect.fromLTWH(
+                (41.5 + i * 6) * u, (60 + j * 6) * u, 5.2 * u, 5.2 * u),
             cell);
         canvas.drawRect(
-            Rect.fromLTWH((4 + j * 6) * u, (41.5 + i * 6) * u, 5.2 * u, 5.2 * u),
+            Rect.fromLTWH(
+                (4 + j * 6) * u, (41.5 + i * 6) * u, 5.2 * u, 5.2 * u),
             cell);
         canvas.drawRect(
-            Rect.fromLTWH((60 + j * 6) * u, (41.5 + i * 6) * u, 5.2 * u, 5.2 * u),
+            Rect.fromLTWH(
+                (60 + j * 6) * u, (41.5 + i * 6) * u, 5.2 * u, 5.2 * u),
             cell);
       }
     }
     // Centre: four triangles meeting at home.
     final centre = Offset(50 * u, 50 * u);
     final corners = [
-      Offset(41 * u, 41 * u), Offset(59 * u, 41 * u),
-      Offset(59 * u, 59 * u), Offset(41 * u, 59 * u),
+      Offset(41 * u, 41 * u),
+      Offset(59 * u, 41 * u),
+      Offset(59 * u, 59 * u),
+      Offset(41 * u, 59 * u),
     ];
     for (var i = 0; i < 4; i++) {
       canvas.drawPath(
@@ -297,7 +313,8 @@ class _LudoTilePainter extends _TilePainter {
     canvas.rotate(-0.28);
     canvas.drawRRect(
       RRect.fromRectAndRadius(
-          Rect.fromCenter(center: Offset(1.5 * u, 2 * u), width: 30 * u, height: 30 * u),
+          Rect.fromCenter(
+              center: Offset(1.5 * u, 2 * u), width: 30 * u, height: 30 * u),
           Radius.circular(7 * u)),
       fill(Colors.black.withValues(alpha: 0.5)),
     );
@@ -307,10 +324,15 @@ class _LudoTilePainter extends _TilePainter {
           Radius.circular(7 * u)),
       fill(Colors.white),
     );
-    for (final d in const [Offset(-8, -8), Offset(8, -8), Offset(0, 0),
-        Offset(-8, 8), Offset(8, 8)]) {
-      canvas.drawCircle(Offset(d.dx * u, d.dy * u), 3.2 * u,
-          fill(const Color(0xFF141A08)));
+    for (final d in const [
+      Offset(-8, -8),
+      Offset(8, -8),
+      Offset(0, 0),
+      Offset(-8, 8),
+      Offset(8, 8)
+    ]) {
+      canvas.drawCircle(
+          Offset(d.dx * u, d.dy * u), 3.2 * u, fill(const Color(0xFF141A08)));
     }
     canvas.restore();
   }
@@ -326,7 +348,8 @@ class _SnakesTilePainter extends _TilePainter {
       for (var c = 0; c < 5; c++) {
         if ((r + c).isEven) {
           canvas.drawRect(
-            Rect.fromLTWH((6 + c * 17.6) * u, (6 + r * 17.6) * u, 17.6 * u, 17.6 * u),
+            Rect.fromLTWH(
+                (6 + c * 17.6) * u, (6 + r * 17.6) * u, 17.6 * u, 17.6 * u),
             fill(lime.withValues(alpha: 0.07)),
           );
         }
@@ -401,15 +424,23 @@ class _ConnectFourTilePainter extends _TilePainter {
     // 7x6 holes; a lime diagonal four wins, reds scattered.
     const cols = 7, rows = 6;
     final limeCells = {(1, 4), (2, 3), (3, 2), (4, 1)}; // (col,row) diagonal
-    final redCells = {(1, 5), (2, 5), (2, 4), (3, 5), (3, 4), (3, 3), (4, 5), (5, 5)};
+    final redCells = {
+      (1, 5),
+      (2, 5),
+      (2, 4),
+      (3, 5),
+      (3, 4),
+      (3, 3),
+      (4, 5),
+      (5, 5)
+    };
     final limeExtra = {(4, 4), (4, 3), (4, 2), (5, 4), (0, 5), (6, 5)};
     for (var c = 0; c < cols; c++) {
       for (var r = 0; r < rows; r++) {
         final center = Offset((16.5 + c * 11) * u, (22.5 + r * 11) * u);
         canvas.drawCircle(center, 4.6 * u, fill(const Color(0xFF0B0F04)));
         if (limeCells.contains((c, r)) || limeExtra.contains((c, r))) {
-          disc(canvas, center, 4.6 * u, lime,
-              ring: const Color(0xFF5E8F00));
+          disc(canvas, center, 4.6 * u, lime, ring: const Color(0xFF5E8F00));
         } else if (redCells.contains((c, r))) {
           disc(canvas, center, 4.6 * u, const Color(0xFFFF4747),
               ring: const Color(0xFF9E1B1B));
@@ -485,7 +516,8 @@ class _DiceTilePainter extends _TilePainter {
       );
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Rect.fromCenter(center: Offset.zero, width: size * u, height: size * u),
+            Rect.fromCenter(
+                center: Offset.zero, width: size * u, height: size * u),
             Radius.circular(size * 0.22 * u)),
         fill(face),
       );
@@ -496,8 +528,7 @@ class _DiceTilePainter extends _TilePainter {
         _ => [(0.0, 0.0)],
       };
       for (final (x, y) in spots) {
-        canvas.drawCircle(
-            Offset(x * u, y * u), size * 0.1 * u, fill(pip));
+        canvas.drawCircle(Offset(x * u, y * u), size * 0.1 * u, fill(pip));
       }
       canvas.restore();
     }
@@ -523,7 +554,8 @@ class _PunchlineTilePainter extends _TilePainter {
   const _PunchlineTilePainter();
 
   void bubble(Canvas canvas, double u, double x, double y, double w, double h,
-      Color color, {bool tailLeft = true}) {
+      Color color,
+      {bool tailLeft = true}) {
     final rect = RRect.fromRectAndRadius(
         Rect.fromLTWH(x * u, y * u, w * u, h * u), Radius.circular(9 * u));
     // Shadow + body + tail.
@@ -546,7 +578,7 @@ class _PunchlineTilePainter extends _TilePainter {
     bubble(canvas, u, 52, 8, 40, 26, const Color(0xFF2A3318), tailLeft: false);
     bubble(canvas, u, 6, 58, 34, 22, Colors.white.withValues(alpha: 0.85));
     // Main lime bubble.
-    bubble(canvas, u, 14, 16, 58, 44, lime);
+    bubble(canvas, u, 14, 16, 58, 44, pink);
     // "?" in the main bubble.
     final tp = TextPainter(
       text: TextSpan(

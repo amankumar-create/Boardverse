@@ -49,75 +49,81 @@ class _AuthScreenState extends State<AuthScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text('🎲 BOARDVERSE',
+                const Text('🎲',
                     textAlign: TextAlign.center,
-                    style:
-                        TextStyle(fontSize: 34, fontWeight: FontWeight.w900)),
-                const Text('2D board games. Real rivals. One feed.',
+                    style: TextStyle(fontSize: 64)),
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                  for (final (i, ch) in 'BOARDVERSE'.split('').indexed)
+                    Text(ch,
+                        style: TextStyle(
+                            fontSize: 34,
+                            fontWeight: FontWeight.w900,
+                            color: candy[i % candy.length])),
+                ]),
+                const SizedBox(height: 8),
+                const Text('♟️ 🎯 🃏 🎤',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: muted)),
-                const SizedBox(height: 24),
-                Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SegmentedButton<bool>(
-                          segments: const [
-                            ButtonSegment(value: false, label: Text('Login')),
-                            ButtonSegment(value: true, label: Text('Register')),
-                          ],
-                          selected: {registerMode},
-                          onSelectionChanged: (s) =>
-                              setState(() => registerMode = s.first),
-                        ),
-                        const SizedBox(height: 16),
-                        TextField(
-                          controller: username,
-                          decoration:
-                              const InputDecoration(labelText: 'Username'),
-                          autocorrect: false,
-                        ),
-                        if (registerMode) ...[
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: displayName,
-                            decoration: const InputDecoration(
-                                labelText: 'Display name'),
-                          ),
+                    style: TextStyle(fontSize: 22)),
+                const SizedBox(height: 28),
+                Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SegmentedButton<bool>(
+                        segments: const [
+                          ButtonSegment(value: false, label: Text('👋 Login')),
+                          ButtonSegment(value: true, label: Text('✨ Join')),
                         ],
+                        selected: {registerMode},
+                        onSelectionChanged: (s) =>
+                            setState(() => registerMode = s.first),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: username,
+                        decoration:
+                            const InputDecoration(labelText: 'Username'),
+                        autocorrect: false,
+                      ),
+                      if (registerMode) ...[
                         const SizedBox(height: 12),
                         TextField(
-                          controller: password,
-                          obscureText: true,
+                          controller: displayName,
                           decoration:
-                              const InputDecoration(labelText: 'Password'),
-                          onSubmitted: (_) => submit(),
+                              const InputDecoration(labelText: 'Display name'),
                         ),
-                        if (error != null) ...[
-                          const SizedBox(height: 10),
-                          Text(error!,
-                              style: const TextStyle(color: Color(0xFFFF5D5D))),
-                        ],
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: busy ? null : submit,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 6),
-                            child: Text(busy
-                                ? 'Please wait…'
-                                : registerMode
-                                    ? 'Create account'
-                                    : 'Enter the arena'),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        const Text('Demo login: aman / demo1234',
-                            textAlign: TextAlign.center,
-                            style: TextStyle(color: muted, fontSize: 13)),
                       ],
-                    ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: password,
+                        obscureText: true,
+                        decoration:
+                            const InputDecoration(labelText: 'Password'),
+                        onSubmitted: (_) => submit(),
+                      ),
+                      if (error != null) ...[
+                        const SizedBox(height: 10),
+                        Text(error!,
+                            style: const TextStyle(color: Color(0xFFFF5D5D))),
+                      ],
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: busy ? null : submit,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 6),
+                          child: Text(busy
+                              ? '…'
+                              : registerMode
+                                  ? 'Let\'s go 🚀'
+                                  : 'Play ▶'),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      const Text('aman / demo1234',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: muted, fontSize: 13)),
+                    ],
                   ),
                 ),
               ],

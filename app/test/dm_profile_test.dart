@@ -41,7 +41,8 @@ class FakeState extends AppState {
     dmUnread = {'2': 2};
   }
 
-  User _priya() => _user('2', 'priya', 'Priya', bio: 'Ludo champion. Challenge me.');
+  User _priya() =>
+      _user('2', 'priya', 'Priya', bio: 'Ludo champion. Challenge me.');
 
   Map<String, dynamic> _userJson(User u) => {
         'id': u.id,
@@ -60,8 +61,7 @@ class FakeState extends AppState {
   @override
   Future<List<DirectMessage>> loadDm(String userId) async {
     dmConversations[userId] = [
-      DirectMessage(
-          id: 1, fromId: '2', toId: '1', text: 'rematch tonight?'),
+      DirectMessage(id: 1, fromId: '2', toId: '1', text: 'rematch tonight?'),
       DirectMessage(id: 2, fromId: '1', toId: '2', text: 'you are on'),
     ];
     dmUnread.remove(userId);
@@ -93,7 +93,8 @@ Widget _app(AppState state, Widget home) => ChangeNotifierProvider.value(
     );
 
 void main() {
-  testWidgets('tapping a friend opens personal chat with history + badge clears',
+  testWidgets(
+      'tapping a friend opens personal chat with history + badge clears',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -121,7 +122,9 @@ void main() {
     await tester.pump();
     expect(find.text('gg last game'), findsOneWidget);
     expect(state.dmConversations['2']!.last.pending, isTrue,
-        reason: state.dmConversations['2']!.map((m) => '${m.text}/${m.pending}/${m.id}').join(','));
+        reason: state.dmConversations['2']!
+            .map((m) => '${m.text}/${m.pending}/${m.id}')
+            .join(','));
     expect(tester.takeException(), isNull);
   });
 
@@ -139,7 +142,7 @@ void main() {
 
     expect(find.byType(ProfileSheet), findsOneWidget);
     expect(find.text('Ludo champion. Challenge me.'), findsOneWidget);
-    expect(find.text('@priya • online'), findsOneWidget);
+    expect(find.text('@priya'), findsOneWidget);
     expect(find.text('450'), findsOneWidget);
     expect(find.text('Message'), findsOneWidget);
 
@@ -164,7 +167,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Building BoardVerse'), findsOneWidget);
 
-    await tester.tap(find.text('Edit profile'));
+    await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     await tester.enterText(
         find.widgetWithText(TextField, 'Building BoardVerse'),

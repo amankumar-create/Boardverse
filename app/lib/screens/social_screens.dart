@@ -21,38 +21,61 @@ class _FriendsScreenState extends State<FriendsScreen> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback(
-        (_) => context.read<AppState>().refreshFriends());
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => context.read<AppState>().refreshFriends());
   }
 
   Widget _personRow(AppState state, User user,
       {Widget? trailing, VoidCallback? onTap}) {
     final online = state.online.contains(user.id);
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      onTap: onTap,
-      leading: Stack(children: [
-        UserAvatar(user: user),
-        Positioned(
-          right: 0,
-          bottom: 0,
-          child: Container(
-            width: 11,
-            height: 11,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: online ? lime : Colors.grey,
-              border: Border.all(color: Colors.black, width: 2),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Row(children: [
+          Stack(children: [
+            UserAvatar(user: user, radius: 24),
+            Positioned(
+              right: 0,
+              bottom: 0,
+              child: Container(
+                width: 13,
+                height: 13,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: online ? lime : Colors.grey,
+                  border: Border.all(color: Colors.black, width: 2),
+                ),
+              ),
             ),
+          ]),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(user.displayName,
+                style:
+                    const TextStyle(fontWeight: FontWeight.w900, fontSize: 16)),
           ),
+          if (trailing != null) trailing,
+        ]),
+      ),
+    );
+  }
+
+  Widget _roundAction(
+      IconData icon, Color color, String label, VoidCallback onTap) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: PressableScale(
+        onTap: onTap,
+        child: Container(
+          width: 46,
+          height: 46,
+          decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          child: Icon(icon, color: Colors.black, size: 24),
         ),
-      ]),
-      title: Text(user.displayName,
-          style: const TextStyle(fontWeight: FontWeight.w800)),
-      subtitle: Text(
-          '@${user.username} • ${user.points} pts${online ? ' • online' : ''}',
-          style: const TextStyle(color: muted)),
-      trailing: trailing,
+      ),
     );
   }
 
@@ -69,126 +92,136 @@ class _FriendsScreenState extends State<FriendsScreen> {
 
     return RefreshIndicator(
       onRefresh: state.refreshFriends,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('Friends',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('Add a friend',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                  const SizedBox(height: 10),
-                  Row(children: [
-                    Expanded(
-                      child: TextField(
-                        controller: search,
-                        decoration: const InputDecoration(
-                            hintText: 'Search username or name'),
-                        onSubmitted: (_) => _search(state),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                        onPressed: () => _search(state),
-                        child: const Text('Search')),
-                  ]),
-                  ...results.map((u) => _personRow(state, u,
-                      trailing: FilledButton(
-                        onPressed: () async {
-                          try {
-                            await state.requestFriend(u.username);
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(
-                                      content: Text(
-                                          'Friend request sent to ${u.displayName}')));
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('$e')));
-                            }
-                          }
-                        },
-                        child: const Text('Add'),
-                      ))),
-                ],
-              ),
-            ),
-          ),
-          if (incoming.isNotEmpty)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text('Requests for you',
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w900)),
-                    ...incoming.map((e) {
-                      final user = User.fromJson(
-                          Map<String, dynamic>.from(e['user'] as Map));
-                      return _personRow(state, user,
-                          trailing: FilledButton(
-                            onPressed: () =>
-                                state.acceptFriend(e['friendshipId'] as int),
-                            child: const Text('Accept'),
-                          ));
-                    }),
-                  ],
+      child: PlayfulBackground(
+        accent: sky,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          children: [
+            const SectionHeader(
+                icon: Icons.people, color: sky, label: 'Friends'),
+            const SizedBox(height: 16),
+            Row(children: [
+              Expanded(
+                child: TextField(
+                  controller: search,
+                  decoration: const InputDecoration(
+                      hintText: '🔍  Find people', counterText: ''),
+                  onSubmitted: (_) => _search(state),
                 ),
               ),
-            ),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text('Your friends',
-                      style:
-                          TextStyle(fontSize: 16, fontWeight: FontWeight.w900)),
-                  if (friends.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text('No friends yet — add some above.',
-                          style: TextStyle(color: muted)),
-                    ),
-                  ...friends.map((e) {
-                    final user = User.fromJson(
-                        Map<String, dynamic>.from(e['user'] as Map));
-                    final unread = state.dmUnread[user.id] ?? 0;
-                    return _personRow(
-                      state,
-                      user,
+              const SizedBox(width: 10),
+              _roundAction(Icons.search, sky, 'Search', () => _search(state)),
+            ]),
+            ...results.map((u) => _personRow(state, u,
+                trailing: _roundAction(Icons.person_add, lime, 'Add friend',
+                    () async {
+                  try {
+                    await state.requestFriend(u.username);
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                          content: Text('👋 Sent to ${u.displayName}')));
+                    }
+                  } catch (e) {
+                    if (context.mounted) {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text('$e')));
+                    }
+                  }
+                }))),
+            if (incoming.isNotEmpty) ...[
+              const SizedBox(height: 20),
+              const SectionHeader(
+                  icon: Icons.mark_email_unread, color: pink, label: 'New'),
+              const SizedBox(height: 6),
+              ...incoming.map((e) {
+                final user =
+                    User.fromJson(Map<String, dynamic>.from(e['user'] as Map));
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  decoration: BoxDecoration(
+                    color: pink.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(24),
+                  ),
+                  child: _personRow(state, user,
+                      trailing: _roundAction(Icons.check, pink, 'Accept',
+                          () => state.acceptFriend(e['friendshipId'] as int))),
+                );
+              }),
+            ],
+            const SizedBox(height: 22),
+            if (friends.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(28),
+                child: Text('👋',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 46)),
+              )
+            else
+              // Avatar grid: tap a face to chat. No rows, no text blocks.
+              GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 16,
+                  crossAxisSpacing: 8,
+                  childAspectRatio: 0.78,
+                ),
+                itemCount: friends.length,
+                itemBuilder: (_, i) {
+                  final user = User.fromJson(
+                      Map<String, dynamic>.from(friends[i]['user'] as Map));
+                  final unread = state.dmUnread[user.id] ?? 0;
+                  final online = state.online.contains(user.id);
+                  return Semantics(
+                    button: true,
+                    label: 'Chat with ${user.displayName}',
+                    child: PressableScale(
                       onTap: () => openDmChat(context, user),
-                      trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                        if (unread > 0) ...[
-                          Badge(
-                            backgroundColor: lime,
-                            textColor: Colors.black,
-                            label: Text(unread > 9 ? '9+' : '$unread'),
+                      child: Column(children: [
+                        Stack(clipBehavior: Clip.none, children: [
+                          // Avatar tap opens profile; grid tap opens chat.
+                          UserAvatar(user: user, radius: 30),
+                          Positioned(
+                            right: -1,
+                            bottom: -1,
+                            child: Container(
+                              width: 15,
+                              height: 15,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: online ? lime : Colors.grey,
+                                border:
+                                    Border.all(color: Colors.black, width: 2.5),
+                              ),
+                            ),
                           ),
-                          const SizedBox(width: 10),
-                        ],
-                        const Icon(Icons.chat_bubble_outline,
-                            color: muted, size: 20),
+                          if (unread > 0)
+                            Positioned(
+                              right: -6,
+                              top: -6,
+                              child: Badge(
+                                backgroundColor: pink,
+                                textColor: Colors.white,
+                                label: Text(unread > 9 ? '9+' : '$unread'),
+                              ),
+                            ),
+                        ]),
+                        const SizedBox(height: 7),
+                        Text(user.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w800, fontSize: 13)),
                       ]),
-                    );
-                  }),
-                ],
+                    ),
+                  );
+                },
               ),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -217,62 +250,127 @@ class _RanksScreenState extends State<RanksScreen> {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AppState>();
+    final board = state.leaderboard;
     return RefreshIndicator(
       onRefresh: state.refreshLeaderboard,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          const Text('🏆 Leaderboard',
-              style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-          const SizedBox(height: 12),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              child: Column(
+      child: PlayfulBackground(
+        accent: gold,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+          children: [
+            const SectionHeader(
+                icon: Icons.emoji_events, color: gold, label: 'Ranks'),
+            const SizedBox(height: 20),
+            if (board.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(32),
+                child: Text('🏆',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 46)),
+              )
+            else ...[
+              // Podium: 2nd - 1st - 3rd, medals and colour blocks.
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  for (var i = 0; i < state.leaderboard.length; i++)
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      onTap: () => openProfile(
-                          context, state.leaderboard[i].id,
-                          seed: state.leaderboard[i]),
-                      leading: Row(mainAxisSize: MainAxisSize.min, children: [
-                        SizedBox(
-                          width: 34,
-                          child: Text(
-                              i == 0
-                                  ? '🥇'
-                                  : i == 1
-                                      ? '🥈'
-                                      : i == 2
-                                          ? '🥉'
-                                          : '#${i + 1}',
-                              style: const TextStyle(
-                                  fontWeight: FontWeight.w900, color: lime)),
-                        ),
-                        UserAvatar(user: state.leaderboard[i]),
-                      ]),
-                      title: Text(state.leaderboard[i].displayName,
-                          style:
-                              const TextStyle(fontWeight: FontWeight.w800)),
-                      subtitle: Text(
-                          '${state.leaderboard[i].wins} wins • ${state.leaderboard[i].gamesPlayed} games',
-                          style: const TextStyle(color: muted)),
-                      trailing: Text('${state.leaderboard[i].points} pts',
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w900, color: lime)),
-                    ),
-                  if (state.leaderboard.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.all(20),
-                      child: Text('No players yet.',
-                          style: TextStyle(color: muted)),
-                    ),
+                  if (board.length > 1)
+                    Expanded(child: _podium(context, board[1], 2)),
+                  Expanded(child: _podium(context, board[0], 1)),
+                  if (board.length > 2)
+                    Expanded(child: _podium(context, board[2], 3)),
                 ],
               ),
+              const SizedBox(height: 22),
+              for (var i = 3; i < board.length; i++)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: InkWell(
+                    onTap: () =>
+                        openProfile(context, board[i].id, seed: board[i]),
+                    borderRadius: BorderRadius.circular(20),
+                    child: Row(children: [
+                      SizedBox(
+                        width: 38,
+                        child: Text('${i + 1}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontWeight: FontWeight.w900,
+                                fontSize: 16,
+                                color: candy[i % candy.length])),
+                      ),
+                      UserAvatar(user: board[i], radius: 21),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(board[i].displayName,
+                            style: const TextStyle(
+                                fontWeight: FontWeight.w900, fontSize: 16)),
+                      ),
+                      StatPill(
+                          emoji: '⭐',
+                          value: '${board[i].points}',
+                          color: gold,
+                          semanticsLabel: 'points'),
+                    ]),
+                  ),
+                ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _podium(BuildContext context, User user, int place) {
+    final (medal, color, blockH, radius) = switch (place) {
+      1 => ('🥇', gold, 92.0, 36.0),
+      2 => ('🥈', const Color(0xFFC0C8D8), 64.0, 29.0),
+      _ => ('🥉', const Color(0xFFFF9F43), 48.0, 29.0),
+    };
+    return Semantics(
+      button: true,
+      label:
+          'Rank $place, ${user.displayName}, ${user.points} points, ${user.wins} wins',
+      child: PressableScale(
+        onTap: () => openProfile(context, user.id, seed: user),
+        child: Column(children: [
+          Text(medal, style: TextStyle(fontSize: place == 1 ? 34 : 27)),
+          const SizedBox(height: 4),
+          UserAvatar(user: user, radius: radius),
+          const SizedBox(height: 7),
+          Text(user.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style:
+                  const TextStyle(fontWeight: FontWeight.w900, fontSize: 14.5)),
+          const SizedBox(height: 5),
+          StatPill(
+              emoji: '⭐',
+              value: '${user.points}',
+              color: color,
+              semanticsLabel: 'points'),
+          const SizedBox(height: 10),
+          Container(
+            height: blockH,
+            margin: const EdgeInsets.symmetric(horizontal: 5),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  color.withValues(alpha: 0.55),
+                  color.withValues(alpha: 0.10),
+                ],
+              ),
+              borderRadius:
+                  const BorderRadius.vertical(top: Radius.circular(18)),
             ),
+            alignment: Alignment.topCenter,
+            padding: const EdgeInsets.only(top: 8),
+            child: Text('$place',
+                style: TextStyle(
+                    fontSize: 24, fontWeight: FontWeight.w900, color: color)),
           ),
-        ],
+        ]),
       ),
     );
   }
@@ -293,8 +391,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
   String? saved;
 
   static const palette = [
-    '#B4FF39', '#FF6B9D', '#4DC9FF', '#FFD23F',
-    '#FF4747', '#B388FF', '#7CFF6B', '#FF9F43',
+    '#B4FF39',
+    '#FF6B9D',
+    '#4DC9FF',
+    '#FFD23F',
+    '#FF4747',
+    '#B388FF',
+    '#7CFF6B',
+    '#FF9F43',
   ];
 
   @override
@@ -307,100 +411,127 @@ class _ProfileScreenState extends State<ProfileScreen> {
       color = me.avatarColor;
       initialised = true;
     }
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        const Text('Your profile',
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
-        const SizedBox(height: 12),
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(children: [
-                  avatar(name.text.isEmpty ? me.displayName : name.text, color,
-                      radius: 28),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: [
-                        _stat('${me.points}', 'points'),
-                        _stat('${me.wins}', 'wins'),
-                        _stat('${me.gamesPlayed}', 'games'),
-                      ],
-                    ),
-                  ),
-                ]),
-                const SizedBox(height: 16),
-                TextField(
-                  controller: name,
-                  maxLength: 60,
-                  decoration:
-                      const InputDecoration(labelText: 'Display name', counterText: ''),
-                  onChanged: (_) => setState(() {}),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: bio,
-                  maxLength: 160,
-                  maxLines: 2,
-                  decoration: const InputDecoration(
-                      labelText: 'Bio',
-                      hintText: 'Add a bio…',
-                      counterText: ''),
-                ),
-                const SizedBox(height: 14),
-                const Text('Avatar colour',
-                    style: TextStyle(color: muted, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 10,
-                  children: palette
-                      .map((hex) => InkWell(
-                            onTap: () => setState(() => color = hex),
-                            child: Container(
-                              width: 38,
-                              height: 38,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: hexColor(hex),
-                                border: Border.all(
-                                    color: color == hex
-                                        ? Colors.white
-                                        : Colors.transparent,
-                                    width: 3),
-                              ),
-                            ),
-                          ))
-                      .toList(),
-                ),
-                const SizedBox(height: 18),
-                FilledButton(
-                  onPressed: () async {
-                    await state.updateProfile(name.text.trim(), bio.text.trim(), color);
-                    setState(() => saved = 'Profile saved ✓');
-                  },
-                  child: const Text('Save profile'),
-                ),
-                if (saved != null) ...[
-                  const SizedBox(height: 8),
-                  Text(saved!, style: const TextStyle(color: lime)),
-                ],
-              ],
+    return PlayfulBackground(
+      accent: violet,
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+        children: [
+          const SectionHeader(icon: Icons.face, color: violet, label: 'Me'),
+          const SizedBox(height: 20),
+          Center(
+            child: Container(
+              padding: const EdgeInsets.all(5),
+              decoration: const BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(colors: [violet, pink, gold, teal]),
+              ),
+              child: avatar(
+                  name.text.isEmpty ? me.displayName : name.text, color,
+                  radius: 46),
             ),
           ),
-        ),
-      ],
+          const SizedBox(height: 12),
+          Text(me.displayName,
+              textAlign: TextAlign.center,
+              style:
+                  const TextStyle(fontSize: 23, fontWeight: FontWeight.w900)),
+          Text('@${me.username}',
+              textAlign: TextAlign.center,
+              style:
+                  const TextStyle(color: muted, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 18),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            StatPill(
+                emoji: '⭐',
+                value: '${me.points}',
+                color: gold,
+                semanticsLabel: 'points'),
+            const SizedBox(width: 10),
+            StatPill(
+                emoji: '🏆',
+                value: '${me.wins}',
+                color: coral,
+                semanticsLabel: 'wins'),
+            const SizedBox(width: 10),
+            StatPill(
+                emoji: '🎲',
+                value: '${me.gamesPlayed}',
+                color: sky,
+                semanticsLabel: 'games'),
+          ]),
+          const SizedBox(height: 26),
+          TextField(
+            controller: name,
+            maxLength: 60,
+            decoration: const InputDecoration(
+                hintText: 'Name',
+                counterText: '',
+                prefixIcon: Icon(Icons.badge, color: violet)),
+            onChanged: (_) => setState(() {}),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: bio,
+            maxLength: 160,
+            maxLines: 2,
+            decoration: const InputDecoration(
+                hintText: 'Bio… ✨',
+                counterText: '',
+                prefixIcon: Icon(Icons.format_quote, color: pink)),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 12,
+            runSpacing: 12,
+            alignment: WrapAlignment.center,
+            children: palette
+                .map((hex) => Semantics(
+                      button: true,
+                      label: 'Avatar colour $hex',
+                      child: PressableScale(
+                        onTap: () => setState(() => color = hex),
+                        child: Container(
+                          width: 46,
+                          height: 46,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: hexColor(hex),
+                            border: Border.all(
+                                color: color == hex
+                                    ? Colors.white
+                                    : Colors.transparent,
+                                width: 3.5),
+                          ),
+                          child: color == hex
+                              ? const Icon(Icons.check,
+                                  color: Colors.black, size: 24)
+                              : null,
+                        ),
+                      ),
+                    ))
+                .toList(),
+          ),
+          const SizedBox(height: 26),
+          FilledButton.icon(
+            onPressed: () async {
+              await state.updateProfile(
+                  name.text.trim(), bio.text.trim(), color);
+              setState(() => saved = '✓');
+            },
+            icon: const Icon(Icons.check),
+            label: const Text('Save'),
+            style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 16)),
+          ),
+          if (saved != null) ...[
+            const SizedBox(height: 10),
+            Text(saved!,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    color: lime, fontSize: 20, fontWeight: FontWeight.w900)),
+          ],
+        ],
+      ),
     );
   }
-
-  Widget _stat(String value, String label) => Column(children: [
-        Text(value,
-            style: const TextStyle(
-                fontSize: 22, fontWeight: FontWeight.w900, color: lime)),
-        Text(label, style: const TextStyle(color: muted, fontSize: 12)),
-      ]);
 }

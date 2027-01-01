@@ -124,8 +124,8 @@ class _DmChatScreenState extends State<DmChatScreen> {
                   style: const TextStyle(
                       fontSize: 16, fontWeight: FontWeight.w900)),
               Text(online ? 'online' : '@${other.username}',
-                  style: TextStyle(
-                      fontSize: 11.5, color: online ? lime : muted)),
+                  style:
+                      TextStyle(fontSize: 11.5, color: online ? lime : muted)),
             ]),
           ]),
         ),
@@ -136,7 +136,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
             color: const Color(0xFF2A1A00),
-            child: const Text('Reconnecting… messages will send once you are back.',
+            child: const Text('Reconnecting…',
                 style: TextStyle(color: Color(0xFFFFB020), fontSize: 13)),
           ),
         Expanded(
@@ -153,15 +153,14 @@ class _DmChatScreenState extends State<DmChatScreen> {
                     )
                   : messages.isEmpty
                       ? Center(
-                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                          child:
+                              Column(mainAxisSize: MainAxisSize.min, children: [
                             avatar(other.displayName, other.avatarColor,
                                 radius: 30),
                             const SizedBox(height: 12),
-                            Text('Say hi to ${other.displayName} 👋',
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w800)),
+                            const Text('👋', style: TextStyle(fontSize: 30)),
                             const SizedBox(height: 4),
-                            const Text('Messages are saved for both of you.',
+                            const Text('💬',
                                 style: TextStyle(color: muted, fontSize: 13)),
                           ]),
                         )
@@ -184,8 +183,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
                               at: m.at,
                               fromName: other.displayName,
                               avatarColor: other.avatarColor,
-                              onAvatarTap: () =>
-                                  openProfile(context, other.id),
+                              onAvatarTap: () => openProfile(context, other.id),
                             );
                           },
                         ),
