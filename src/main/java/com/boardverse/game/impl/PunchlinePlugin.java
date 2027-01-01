@@ -172,8 +172,8 @@ public class PunchlinePlugin implements GamePlugin {
         // Pace bots like humans thinking, well inside the phase deadlines.
         return switch (phase(state)) {
             case "ANSWER" -> 1_200 + random.nextInt(4_000);
-            case "VOTE" -> 800 + random.nextInt(2_200);
-            default -> 350;
+            case "VOTE" -> 1_000 + random.nextInt(2_000);
+            default -> 1_000;
         };
     }
 

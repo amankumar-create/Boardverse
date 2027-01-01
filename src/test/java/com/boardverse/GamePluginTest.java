@@ -53,6 +53,20 @@ class GamePluginTest {
         assertEquals("Coin Flip", registry.require("coin-flip").name());
     }
 
+    @Test
+    void defaultBotDelayIsAtLeastOneSecond() {
+        // Bots must not move instantly (jittery); default pace is 1.0-1.4s.
+        for (GamePlugin game : List.of(new ConnectFourPlugin(),
+                new SnakesAndLaddersPlugin(), new LudoPlugin(),
+                new TicTacToePlugin(), new ChessPlugin())) {
+            for (int i = 0; i < 50; i++) {
+                long delay = game.botDelayMillis(Map.of(), "bot");
+                assertTrue(delay >= 1_000 && delay <= 1_400,
+                        game.id() + " delay " + delay);
+            }
+        }
+    }
+
     // ---------- Connect Four ----------
     @Test
     void connectFourDetectsVerticalWinAndRejectsIllegalMoves() {

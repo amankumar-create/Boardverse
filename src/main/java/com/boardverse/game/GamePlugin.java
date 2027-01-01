@@ -81,9 +81,14 @@ public interface GamePlugin {
                 : List.of(StateUtil.currentPlayer(state));
     }
 
-    /** How long a bot waits before acting, ms. Party games pace bots out. */
+    /**
+     * How long a bot waits before acting, ms. At least 1s so moves don't
+     * feel jittery/instant, with a little randomisation so consecutive
+     * bots don't move in lockstep. The engine also enforces the 1s floor.
+     * Party games pace bots out further.
+     */
     default long botDelayMillis(Map<String, Object> state, String playerId) {
-        return 350;
+        return 1_000 + java.util.concurrent.ThreadLocalRandom.current().nextInt(401);
     }
 
     /**

@@ -223,8 +223,7 @@ class _ChessBoardState extends State<_ChessBoard>
               IconButton(
                 iconSize: 44,
                 onPressed: () => Navigator.pop(context, p),
-                icon: _pieceGlyph(iAmWhite ? p.toUpperCase() : p,
-                    fontSize: 44),
+                icon: _pieceGlyph(iAmWhite ? p.toUpperCase() : p, fontSize: 44),
               ),
           ],
         ),
@@ -389,7 +388,9 @@ class _ChessBoardState extends State<_ChessBoard>
               ? (_selected == null
                   ? 'Your move — tap a piece'
                   : 'Tap a highlighted square')
-              : 'Waiting for opponent…',
+              : (room.seats.any((s) => s.bot && s.id != widget.myUserId)
+                  ? '🤖 thinking…'
+                  : 'Waiting for opponent…'),
     };
 
     return Column(
@@ -605,8 +606,8 @@ class ChessPawnPainter extends CustomPainter {
     final stroke = (h * 0.055).clamp(1.0, 3.0);
 
     Path head() => Path()
-      ..addOval(Rect.fromCircle(
-          center: Offset(w * 0.5, h * 0.24), radius: h * 0.20));
+      ..addOval(
+          Rect.fromCircle(center: Offset(w * 0.5, h * 0.24), radius: h * 0.20));
     Path collar() => Path()
       ..addRRect(RRect.fromRectAndRadius(
         Rect.fromLTRB(w * 0.20, h * 0.44, w * 0.80, h * 0.56),

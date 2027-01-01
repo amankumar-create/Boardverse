@@ -239,7 +239,12 @@ public class RoomService {
                     .findFirst().orElse(null);
             if (seat == null || !seat.bot()) continue;
             if (!room.botScheduled.add(seat.id())) continue;
-            long delay = Math.max(0, plugin.botDelayMillis(room.state, seat.id()));
+            // Floor of 1s from turn start (this scheduling point, right
+            // after the previous move was broadcast) so bot moves never
+            // feel instant/jittery, whatever a plugin asks for. Bot
+            // compute time adds on top; each chained bot turn reschedules
+            // through afterMove, so every bot gets its own >=1s wait.
+            long delay = Math.max(1_000, plugin.botDelayMillis(room.state, seat.id()));
             botExecutor.schedule(() -> {
                 synchronized (room) {
                     room.botScheduled.remove(seat.id());
