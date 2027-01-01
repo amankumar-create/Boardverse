@@ -122,15 +122,17 @@ void main() {
       expect(find.byKey(ValueKey('uno-card-$id')), findsOneWidget);
     }
     // No desk boundary/blob: piles sit in open space (plain SizedBox).
-    expect(tester.widget(find.byKey(const ValueKey('uno-desk'))),
-        isA<SizedBox>());
+    expect(
+        tester.widget(find.byKey(const ValueKey('uno-desk'))), isA<SizedBox>());
     // Identity below cards, both sides: opponent backs -> name,
     // my hand -> identity row.
     expect(
-        tester.getRect(find.byKey(const ValueKey('uno-opponent-backs-2')))
+        tester
+            .getRect(find.byKey(const ValueKey('uno-opponent-backs-2')))
             .bottom,
         lessThanOrEqualTo(tester.getRect(find.text('Priya')).top));
-    expect(tester.getRect(find.byKey(const ValueKey('uno-card-b'))).bottom,
+    expect(
+        tester.getRect(find.byKey(const ValueKey('uno-card-b'))).bottom,
         lessThanOrEqualTo(
             tester.getRect(find.byKey(const ValueKey('uno-my-identity'))).top));
     expect(find.text('Aman'), findsOneWidget);
@@ -371,7 +373,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('opponent +2 on me: staggered flights, cards hidden, '
+  testWidgets(
+      'opponent +2 on me: staggered flights, cards hidden, '
       'count increments per landing', (tester) async {
     final start = baseState(turn: 1)
       ..['playableCardIds'] = <String>[]
@@ -455,7 +458,8 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('own optimistic +2: victim count increments, '
+  testWidgets(
+      'own optimistic +2: victim count increments, '
       'confirm does not replay', (tester) async {
     final s = baseState()
       ..['handCounts'] = {'1': 4, '2': 5, 'bot-uno-0': 7}
@@ -496,8 +500,8 @@ void main() {
     final discard =
         tester.getRect(find.byKey(const ValueKey('uno-discard-top')));
     expect(find.byKey(const ValueKey('uno-seat-top')), findsNothing);
-    expect(tester.getRect(find.text('Priya')).center.dx,
-        lessThan(desk.center.dx));
+    expect(
+        tester.getRect(find.text('Priya')).center.dx, lessThan(desk.center.dx));
     expect(tester.getRect(find.text('BoardBot 🤖')).center.dx,
         greaterThan(desk.center.dx));
     expect(left.center.dx, lessThan(discard.center.dx));
@@ -519,8 +523,8 @@ void main() {
     final left = tester.getRect(find.byKey(const ValueKey('uno-seat-left')));
     final right = tester.getRect(find.byKey(const ValueKey('uno-seat-right')));
     final desk = tester.getRect(find.byKey(const ValueKey('uno-desk')));
-    expect(tester.getRect(find.text('Priya')).center.dy,
-        lessThan(desk.center.dy));
+    expect(
+        tester.getRect(find.text('Priya')).center.dy, lessThan(desk.center.dy));
     expect((top.center.dx - desk.center.dx).abs(), lessThan(30));
     expect(tester.getRect(find.text('BoardBot 🤖')).center.dx,
         lessThan(desk.center.dx));
@@ -531,6 +535,53 @@ void main() {
     expect((left.center.dy - desk.center.dy).abs(), lessThan(20));
     expect((right.center.dy - desk.center.dy).abs(), lessThan(20));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('vertical spread: seat high, piles centred, hand low',
+      (tester) async {
+    // 2P at 390x844: no concentrated centre, no big empty bands.
+    await pump(tester, roomWith(baseState(players: 2), players: 2), (_) {});
+    final seat = tester.getRect(find.byKey(const ValueKey('uno-seat-top')));
+    final desk = tester.getRect(find.byKey(const ValueKey('uno-desk')));
+    final identity =
+        tester.getRect(find.byKey(const ValueKey('uno-my-identity')));
+    expect(seat.top, lessThan(24), reason: 'opponent near the top');
+    // Table height in this harness: 844 - 210 chrome allowance.
+    expect(identity.bottom, greaterThan(600),
+        reason: 'hand + identity near the bottom');
+    expect((desk.center.dy - identity.bottom / 2).abs(), lessThan(70),
+        reason: 'piles roughly centred vertically');
+    expect(desk.top - seat.bottom, greaterThan(60),
+        reason: 'breathing room above the piles');
+    expect(identity.top - desk.bottom, greaterThan(60),
+        reason: 'breathing room below the piles');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('unplayable cards readable: opacity 0.82, muted face',
+      (tester) async {
+    await pump(tester, roomWith(baseState()), (_) {});
+    // Blue 9 is unplayable on red 5; red 3 is playable.
+    final dimOpacity = tester
+        .widgetList<Opacity>(find.descendant(
+            of: find.byKey(const ValueKey('uno-card-b')),
+            matching: find.byType(Opacity)))
+        .first;
+    expect(dimOpacity.opacity, 0.82);
+    final dimFace = tester.widget<UnoCardFace>(find.descendant(
+        of: find.byKey(const ValueKey('uno-card-b')),
+        matching: find.byType(UnoCardFace)));
+    expect(dimFace.muted, isTrue);
+    final playOpacity = tester
+        .widgetList<Opacity>(find.descendant(
+            of: find.byKey(const ValueKey('uno-card-a')),
+            matching: find.byType(Opacity)))
+        .first;
+    expect(playOpacity.opacity, 1);
+    final playFace = tester.widget<UnoCardFace>(find.descendant(
+        of: find.byKey(const ValueKey('uno-card-a')),
+        matching: find.byType(UnoCardFace)));
+    expect(playFace.muted, isFalse);
   });
 
   testWidgets('flight from left seat starts at that seat', (tester) async {

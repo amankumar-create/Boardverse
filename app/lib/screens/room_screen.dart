@@ -158,6 +158,28 @@ class _RoomScreenState extends State<RoomScreen> {
                           .min(constraints.maxWidth - 16,
                               math.max(280.0, constraints.maxHeight - 100))
                           .clamp(0.0, 680.0);
+                      if (room.gameId == 'uno' && room.state != null) {
+                        // Uno spreads over the full height (seat high,
+                        // piles centred, hand low): bound it instead of
+                        // scrolling a centred, concentrated column.
+                        return Center(
+                          child: SizedBox(
+                            width: maxBoardWidth,
+                            height: constraints.maxHeight,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                if (room.isFinished)
+                                  _finishedCard(state, room, me, winnerSeat),
+                                Expanded(
+                                  child: renderer(
+                                      context, room, me.id, state.sendMove),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }
                       return SingleChildScrollView(
                         child: ConstrainedBox(
                           constraints:
@@ -170,50 +192,7 @@ class _RoomScreenState extends State<RoomScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   if (room.isFinished)
-                                    Card(
-                                      margin: const EdgeInsets.only(bottom: 10),
-                                      child: Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                            horizontal: 14, vertical: 10),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            Row(children: [
-                                              Expanded(
-                                                child: Text(
-                                                  winnerSeat == null
-                                                      ? ((room.state?['winners']
-                                                                      as List?)
-                                                                  ?.isNotEmpty ==
-                                                              true
-                                                          ? '🎉🏆 Joint winners!'
-                                                          : '🤝 It\'s a draw!')
-                                                      : winnerSeat.id == me.id
-                                                          ? '🎉🏆 You win! +100 ⭐'
-                                                          : '🏆 ${winnerSeat.displayName} wins',
-                                                  style: TextStyle(
-                                                      fontSize: 17,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                      color:
-                                                          context.pal.fg(lime)),
-                                                ),
-                                              ),
-                                              FilledButton(
-                                                onPressed: () {
-                                                  state.leaveRoom();
-                                                  widget.onLeave();
-                                                },
-                                                child: const Text('🏠 Lobby'),
-                                              ),
-                                            ]),
-                                            if (room.seats.length == 2)
-                                              _rematchArea(state, room, me),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
+                                    _finishedCard(state, room, me, winnerSeat),
                                   if (room.state != null) ...[
                                     // Fixed-height event slot: appearing/
                                     // disappearing text must not shift the
@@ -247,6 +226,46 @@ class _RoomScreenState extends State<RoomScreen> {
           ),
           _chatBar(context, state, me),
         ],
+      ),
+    );
+  }
+
+  /// Finished-match card: result + Lobby + rematch (2P).
+  Widget _finishedCard(AppState state, Room room, User me, Seat? winnerSeat) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Text(
+                  winnerSeat == null
+                      ? ((room.state?['winners'] as List?)?.isNotEmpty == true
+                          ? '🎉🏆 Joint winners!'
+                          : '🤝 It\'s a draw!')
+                      : winnerSeat.id == me.id
+                          ? '🎉🏆 You win! +100 ⭐'
+                          : '🏆 ${winnerSeat.displayName} wins',
+                  style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w900,
+                      color: context.pal.fg(lime)),
+                ),
+              ),
+              FilledButton(
+                onPressed: () {
+                  state.leaveRoom();
+                  widget.onLeave();
+                },
+                child: const Text('🏠 Lobby'),
+              ),
+            ]),
+            if (room.seats.length == 2) _rematchArea(state, room, me),
+          ],
+        ),
       ),
     );
   }

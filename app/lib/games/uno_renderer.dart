@@ -11,7 +11,11 @@ import '../theme.dart';
 /// opponents seated around the piles (card backs, identity below), draw +
 /// discard piles in open space at the centre (active colour as a glow
 /// under the discard), and my hand as an overlapping fan with my identity
-/// below it. Playable cards lift and glow; the rest dim. Server state is
+/// below it. Playable cards lift and glow; unplayable cards stay fully
+/// readable (slight fade + desaturation only). The column spreads over
+/// the full available height — opponent seat high, piles centred, hand
+/// low — with flexible spacers that depend on screen height only, never
+/// on turn/state, so nothing shifts mid-game. Server state is
 /// per-viewer: my hand is real, opponents are counts only.
 ///
 /// Seat map (Aman spec; "Player N" = seat order after me, i.e. the
@@ -97,15 +101,29 @@ class UnoCard {
 class UnoCardFace extends StatelessWidget {
   final UnoCard card;
   final double width;
-  const UnoCardFace({super.key, required this.card, this.width = 64});
+
+  /// Slightly desaturated (unplayable hand cards) — still readable,
+  /// just less vivid than playable cards.
+  final bool muted;
+  const UnoCardFace(
+      {super.key, required this.card, this.width = 64, this.muted = false});
+
+  // Saturation ~0.55 matrix.
+  static const _mutedFilter = ColorFilter.matrix(<double>[
+    0.55, 0.32, 0.05, 0, 0, //
+    0.15, 0.72, 0.05, 0, 0, //
+    0.15, 0.32, 0.45, 0, 0, //
+    0, 0, 0, 1, 0,
+  ]);
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    final face = SizedBox(
       width: width,
       height: width * 1.45,
       child: CustomPaint(painter: _CardFacePainter(card)),
     );
+    return muted ? ColorFiltered(colorFilter: _mutedFilter, child: face) : face;
   }
 }
 
@@ -296,6 +314,10 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   final Map<String, GlobalKey> _backsKeys = {};
   final Map<String, GlobalKey> _cardKeys = {};
   Rect? _tapRect; // tapped card / deck rect, captured before sendMove
+  // Card sizes grow a little on tall screens (set in build from height
+  // only, so they never change mid-game on a given screen).
+  double _pileW = 58;
+  double _handW = 62;
   final Set<String> _hiddenCardIds = {}; // drawn cards held till landing
   final Set<String> _revealCardIds = {}; // just-landed, flipping in
 
@@ -400,7 +422,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                   _rectOf(_cardKey(e.playedCard!.id)) ??
                   _rectOf(_handKey))
               : _seatFlightRect(e.playedBy!)) ??
-          _cardSized(_rectOf(_handKey), 62);
+          _cardSized(_rectOf(_handKey), _handW);
       final to = _rectOf(_discardKey);
       if (from != null && to != null) {
         flights.add(_Flight(
@@ -422,7 +444,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     if (e.drawCount > 0 && e.drawPlayerId != null) {
       final deck = e.tapRect ?? _rectOf(_drawKey);
       final dest = e.drawPlayerId == widget.myUserId
-          ? _cardSized(_rectOf(_handKey), 62)
+          ? _cardSized(_rectOf(_handKey), _handW)
           : _seatFlightRect(e.drawPlayerId!);
       if (deck != null && dest != null) {
         for (var i = 0; i < e.drawCount; i++) {
@@ -668,21 +690,51 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
     }
     return LayoutBuilder(builder: (context, constraints) {
       final width = constraints.maxWidth;
+      // Fill the height we're given (room shell bounds it for Uno);
+      // unbounded (scroll) hosts fall back to screen height minus the
+      // room chrome (header + chips + chat bar).
+      final available = constraints.maxHeight.isFinite
+          ? constraints.maxHeight
+          : MediaQuery.sizeOf(context).height - 210;
+      // Grow piles/hand a little when there's room; sizes depend on
+      // height only, so they never change mid-game.
+      _pileW = available >= 600 ? 66 : (available >= 500 ? 62 : 58);
+      _handW = available >= 600 ? 70 : (available >= 500 ? 66 : 62);
+      final middleH = math.max(132.0, _pileW * 1.45 + 36);
+      final minContent = (topSeat != null ? 88.0 : 0) +
+          38 + // status
+          middleH +
+          (_handW * 1.45 + 26) +
+          38; // my identity
+      // Cap the spread on very tall screens; floor at the fixed slots
+      // (short screens scroll instead of overflowing).
+      final height = available.clamp(minContent, 780.0);
+      final table = SizedBox(
+        height: height,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (topSeat != null) _topSeatRow(topSeat, width),
+            // Flexible spacers: opponent high, piles centred, hand low.
+            // They flex with screen height only — turn/state changes
+            // can never move anything.
+            const Spacer(),
+            _statusSlot(),
+            _middleBand(top, leftSeat, rightSeat, middleH),
+            const Spacer(),
+            _handFan(width),
+            _myIdentity(),
+          ],
+        ),
+      );
       return Stack(
         key: _stackKey,
         clipBehavior: Clip.none,
         children: [
-          Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (topSeat != null) _topSeatRow(topSeat, width),
-              _statusSlot(),
-              _middleBand(top, leftSeat, rightSeat),
-              _handFan(width),
-              _myIdentity(),
-            ],
-          ),
+          if (available < minContent)
+            SingleChildScrollView(child: table)
+          else
+            Align(alignment: Alignment.topCenter, child: table),
           for (var i = 0; i < _flights.length; i++) _flyingCard(i),
           if (_unoBanner != null)
             Positioned.fill(
@@ -736,11 +788,14 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
   /// Middle band: left seat | central piles | right seat, side seats
   /// vertically centred beside the piles. Fixed height, piles centred,
   /// nothing shifts on turn change. 2P has no side seats (piles alone).
-  Widget _middleBand(UnoCard? top, Seat? leftSeat, Seat? rightSeat) {
-    if (leftSeat == null && rightSeat == null) return _centreTable(top);
+  Widget _middleBand(
+      UnoCard? top, Seat? leftSeat, Seat? rightSeat, double height) {
+    if (leftSeat == null && rightSeat == null) {
+      return SizedBox(height: height, child: _centreTable(top));
+    }
     const sideWidth = 100.0;
     return SizedBox(
-      height: 132,
+      height: height,
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -972,9 +1027,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
         : ((moveSeq % 5) - 2) * 0.045;
     return SizedBox(
       key: const ValueKey('uno-desk'),
-      height: 116,
       child: Row(
         mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Semantics(
             button: true,
@@ -1011,9 +1066,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    const Positioned(
-                        left: 3, top: 3, child: UnoCardBack(width: 58)),
-                    UnoCardBack(key: _drawKey, width: 58),
+                    Positioned(
+                        left: 3, top: 3, child: UnoCardBack(width: _pileW)),
+                    UnoCardBack(key: _drawKey, width: _pileW),
                     Positioned(
                       right: -6,
                       bottom: -6,
@@ -1037,8 +1092,8 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
           ),
           const SizedBox(width: 30),
           SizedBox(
-            width: 58,
-            height: 58 * 1.45,
+            width: _pileW,
+            height: _pileW * 1.45,
             child: shownTop == null
                 ? null
                 : Transform.rotate(
@@ -1058,7 +1113,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                                 blurRadius: 5)
                           ]),
                       child: UnoCardFace(
-                          key: _discardKey, card: shownTop, width: 58),
+                          key: _discardKey, card: shownTop, width: _pileW),
                     ),
                   ),
           ),
@@ -1099,18 +1154,19 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
 
   Widget _handFan(double width) {
     final hand = myHand;
-    const cardW = 62.0;
-    const cardH = cardW * 1.45;
+    final cardW = _handW;
+    final cardH = cardW * 1.45;
     if (hand.isEmpty) {
-      return const SizedBox(
+      return SizedBox(
           height: cardH + 26,
-          child: Center(child: Text('🏆', style: TextStyle(fontSize: 30))));
+          child:
+              const Center(child: Text('🏆', style: TextStyle(fontSize: 30))));
     }
     // Overlap step: spread to fit when possible, tighter + scrollable
     // when the hand grows.
     final fitStep =
         hand.length <= 1 ? cardW : (width - cardW) / (hand.length - 1);
-    final step = fitStep.clamp(30.0, 48.0);
+    final step = fitStep.clamp(30.0, 54.0);
     final fanWidth = cardW + step * (hand.length - 1);
     final drawnId = state['myDrawnCardId'] as String?;
     return SizedBox(
@@ -1157,7 +1213,9 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
           child: Transform.rotate(
             angle: tilt,
             child: Opacity(
-              opacity: dimmed ? 0.45 : 1,
+              // Unplayable stays readable: slight fade only. Playable
+              // is told apart by lift + glow + full saturation.
+              opacity: dimmed ? 0.82 : 1,
               child: Container(
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(10),
@@ -1196,10 +1254,16 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                             child: child,
                           ),
                           child: UnoCardFace(
-                              key: _cardKey(card.id), card: card, width: 62),
+                              key: _cardKey(card.id),
+                              card: card,
+                              width: _handW,
+                              muted: dimmed),
                         )
                       : UnoCardFace(
-                          key: _cardKey(card.id), card: card, width: 62),
+                          key: _cardKey(card.id),
+                          card: card,
+                          width: _handW,
+                          muted: dimmed),
                 ),
               ),
             ),
