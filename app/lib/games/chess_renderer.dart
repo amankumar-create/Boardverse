@@ -267,18 +267,21 @@ class _ChessBoardState extends State<_ChessBoard>
     return Row(
       children: [
         Text(label,
-            style: const TextStyle(color: muted, fontWeight: FontWeight.w700)),
+            style: const TextStyle(
+                color: muted, fontWeight: FontWeight.w700, fontSize: 12.5)),
         const SizedBox(width: 6),
         Expanded(
           child: Text(
             sorted.map((p) => _glyphs[p.toLowerCase()]).join(),
-            style: const TextStyle(fontSize: 18, color: Color(0xFFD8E2C4)),
+            style: const TextStyle(
+                fontSize: 16, height: 1.1, color: Color(0xFFD8E2C4)),
             overflow: TextOverflow.ellipsis,
           ),
         ),
         if (materialDiff != 0)
           Text(materialDiff > 0 ? '+$materialDiff' : '$materialDiff',
-              style: const TextStyle(color: lime, fontWeight: FontWeight.w800)),
+              style: const TextStyle(
+                  color: lime, fontWeight: FontWeight.w800, fontSize: 12.5)),
       ],
     );
   }
@@ -349,9 +352,9 @@ class _ChessBoardState extends State<_ChessBoard>
           topSeat == 0 ? capturedByWhite : capturedByBlack,
           topSeat == 0 ? whiteDiff : -whiteDiff,
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         Container(
-          padding: const EdgeInsets.all(6),
+          padding: const EdgeInsets.all(4),
           decoration: BoxDecoration(
             color: const Color(0xFF0A0D05),
             borderRadius: BorderRadius.circular(14),
@@ -518,19 +521,20 @@ class _ChessBoardState extends State<_ChessBoard>
             ),
           ),
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 4),
         _capturedRow(
           '${bottomSeat == 0 ? '♔' : '♚'} ${seatName(bottomSeat)}',
           bottomSeat == 0 ? capturedByWhite : capturedByBlack,
           bottomSeat == 0 ? whiteDiff : -whiteDiff,
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 5),
         Text(statusText,
             textAlign: TextAlign.center,
             style: TextStyle(
                 color: status == 'check' || status == 'checkmate'
                     ? const Color(0xFFFF5D5D)
                     : muted,
+                fontSize: 13,
                 fontWeight: FontWeight.w700)),
       ],
     );

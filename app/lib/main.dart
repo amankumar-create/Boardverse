@@ -72,31 +72,35 @@ class _ShellState extends State<_Shell> {
     }
 
     return Scaffold(
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        title: const Text('🎲 BOARDVERSE',
-            style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
-        actions: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: state.wsConnected ? lime : const Color(0xFFFF5D5D),
+      // In a game room the board gets the whole screen: no app bar, the
+      // room's own slim header (name/code/Leave) is enough.
+      appBar: inRoom
+          ? null
+          : AppBar(
+              backgroundColor: Colors.black,
+              title: const Text('🎲 BOARDVERSE',
+                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+              actions: [
+                Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: state.wsConnected ? lime : const Color(0xFFFF5D5D),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                avatar(me.displayName, me.avatarColor, radius: 15),
+                const SizedBox(width: 6),
+                Text(me.displayName,
+                    style: const TextStyle(fontWeight: FontWeight.w800)),
+                IconButton(
+                  icon: const Icon(Icons.logout),
+                  tooltip: 'Logout',
+                  onPressed: state.logout,
+                ),
+              ],
             ),
-          ),
-          const SizedBox(width: 10),
-          avatar(me.displayName, me.avatarColor, radius: 15),
-          const SizedBox(width: 6),
-          Text(me.displayName,
-              style: const TextStyle(fontWeight: FontWeight.w800)),
-          IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'Logout',
-            onPressed: state.logout,
-          ),
-        ],
-      ),
       body: inRoom
           ? RoomScreen(onLeave: () => setState(() => inRoom = false))
           : IndexedStack(
@@ -115,8 +119,7 @@ class _ShellState extends State<_Shell> {
               selectedIndex: tab,
               onDestinationSelected: (i) => setState(() => tab = i),
               destinations: const [
-                NavigationDestination(
-                    icon: Icon(Icons.home), label: 'Lobby'),
+                NavigationDestination(icon: Icon(Icons.home), label: 'Lobby'),
                 NavigationDestination(
                     icon: Icon(Icons.newspaper), label: 'Feed'),
                 NavigationDestination(

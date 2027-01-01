@@ -38,9 +38,11 @@ Widget unknownGameRenderer(BuildContext context, Room room, String myUserId,
 Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
     void Function(Map<String, dynamic> move) sendMove) {
   final state = room.state!;
-  final board = (state['board'] as List).map((e) => (e as num).toInt()).toList();
-  final winCells =
-      ((state['winCells'] as List?) ?? []).map((e) => (e as num).toInt()).toSet();
+  final board =
+      (state['board'] as List).map((e) => (e as num).toInt()).toList();
+  final winCells = ((state['winCells'] as List?) ?? [])
+      .map((e) => (e as num).toInt())
+      .toSet();
   final myTurn = room.isMyTurn(myUserId);
   const cols = 7;
 
@@ -52,6 +54,10 @@ Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
           (col) => Expanded(
             child: IconButton(
               onPressed: myTurn ? () => sendMove({'col': col}) : null,
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minHeight: 36),
+              iconSize: 26,
               icon: Icon(Icons.arrow_drop_down_circle,
                   color: myTurn ? lime : Colors.white24),
             ),
@@ -59,7 +65,7 @@ Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
         ),
       ),
       Container(
-        padding: const EdgeInsets.all(10),
+        padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: const Color(0xFF0D1B3E),
           borderRadius: BorderRadius.circular(16),
@@ -76,9 +82,8 @@ Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
             return Container(
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                color: disc == 0
-                    ? const Color(0xFF05080F)
-                    : seatColors[disc - 1],
+                color:
+                    disc == 0 ? const Color(0xFF05080F) : seatColors[disc - 1],
                 border: winCells.contains(i)
                     ? Border.all(color: Colors.white, width: 3)
                     : null,
@@ -90,9 +95,9 @@ Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
           },
         ),
       ),
-      const SizedBox(height: 8),
+      const SizedBox(height: 6),
       Text(myTurn ? 'Your move — pick a column ▼' : 'Waiting for opponent…',
-          style: const TextStyle(color: muted)),
+          style: const TextStyle(color: muted, fontSize: 13)),
     ],
   );
 }
@@ -101,9 +106,11 @@ Widget connectFourRenderer(BuildContext context, Room room, String myUserId,
 Widget ticTacToeRenderer(BuildContext context, Room room, String myUserId,
     void Function(Map<String, dynamic> move) sendMove) {
   final state = room.state!;
-  final board = (state['board'] as List).map((e) => (e as num).toInt()).toList();
-  final winCells =
-      ((state['winCells'] as List?) ?? []).map((e) => (e as num).toInt()).toSet();
+  final board =
+      (state['board'] as List).map((e) => (e as num).toInt()).toList();
+  final winCells = ((state['winCells'] as List?) ?? [])
+      .map((e) => (e as num).toInt())
+      .toSet();
   final myTurn = room.isMyTurn(myUserId);
 
   return GridView.builder(
@@ -116,20 +123,23 @@ Widget ticTacToeRenderer(BuildContext context, Room room, String myUserId,
       final mark = board[i];
       final isWin = winCells.contains(i);
       return OutlinedButton(
-        onPressed:
-            (myTurn && mark == 0) ? () => sendMove({'cell': i}) : null,
+        onPressed: (myTurn && mark == 0) ? () => sendMove({'cell': i}) : null,
         style: OutlinedButton.styleFrom(
           backgroundColor: panel,
-          side: BorderSide(color: isWin ? lime : borderColor, width: isWin ? 2 : 1),
+          side: BorderSide(
+              color: isWin ? lime : borderColor, width: isWin ? 2 : 1),
           shape:
               RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         ),
-        child: Text(
-          mark == 0 ? '' : (mark == 1 ? '✕' : '○'),
-          style: TextStyle(
-            fontSize: 40,
-            fontWeight: FontWeight.w900,
-            color: mark == 1 ? seatColors[0] : seatColors[2],
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            mark == 0 ? '' : (mark == 1 ? '✕' : '○'),
+            style: TextStyle(
+              fontSize: 96,
+              fontWeight: FontWeight.w900,
+              color: mark == 1 ? seatColors[0] : seatColors[2],
+            ),
           ),
         ),
       );
@@ -153,73 +163,82 @@ Widget snakesRenderer(BuildContext context, Room room, String myUserId,
   for (var row = 9; row >= 0; row--) {
     final base = row * 10;
     if (row.isOdd) {
-      for (var c = 10; c >= 1; c--) { squares.add(base + c); }
+      for (var c = 10; c >= 1; c--) {
+        squares.add(base + c);
+      }
     } else {
-      for (var c = 1; c <= 10; c++) { squares.add(base + c); }
+      for (var c = 1; c <= 10; c++) {
+        squares.add(base + c);
+      }
     }
   }
 
   return Column(
     children: [
-      GridView.builder(
-        shrinkWrap: true,
-        physics: const NeverScrollableScrollPhysics(),
-        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 10, crossAxisSpacing: 3, mainAxisSpacing: 3),
-        itemCount: 100,
-        itemBuilder: (_, i) {
-          final sq = squares[i];
-          final marker = snakes.containsKey('$sq')
-              ? '🐍'
-              : ladders.containsKey('$sq')
-                  ? '🪜'
-                  : sq == 100
-                      ? '🏆'
-                      : '';
-          final tokensHere = <int>[
-            for (var s = 0; s < positions.length; s++)
-              if (positions[s] == sq) s,
-          ];
-          return Container(
-            padding: const EdgeInsets.all(2),
-            decoration: BoxDecoration(
-              color: i.isEven ? panel : panel2,
-              border: Border.all(color: borderColor),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Stack(
-              children: [
-                Text('$sq',
-                    style: const TextStyle(fontSize: 9, color: muted)),
-                if (marker.isNotEmpty)
+      LayoutBuilder(builder: (context, constraints) {
+        final cell = constraints.maxWidth / 10;
+        return GridView.builder(
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 10, crossAxisSpacing: 3, mainAxisSpacing: 3),
+          itemCount: 100,
+          itemBuilder: (_, i) {
+            final sq = squares[i];
+            final marker = snakes.containsKey('$sq')
+                ? '🐍'
+                : ladders.containsKey('$sq')
+                    ? '🪜'
+                    : sq == 100
+                        ? '🏆'
+                        : '';
+            final tokensHere = <int>[
+              for (var s = 0; s < positions.length; s++)
+                if (positions[s] == sq) s,
+            ];
+            return Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: i.isEven ? panel : panel2,
+                border: Border.all(color: borderColor),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Stack(
+                children: [
+                  Text('$sq',
+                      style: TextStyle(fontSize: cell * 0.3, color: muted)),
+                  if (marker.isNotEmpty)
+                    Positioned(
+                        right: 0,
+                        top: 0,
+                        child: Text(marker,
+                            style: TextStyle(fontSize: cell * 0.38))),
                   Positioned(
-                      right: 0,
-                      top: 0,
-                      child: Text(marker, style: const TextStyle(fontSize: 11))),
-                Positioned(
-                  left: 0,
-                  bottom: 0,
-                  child: Row(
-                    children: tokensHere
-                        .map((s) => Container(
-                              width: 13,
-                              height: 13,
-                              margin: const EdgeInsets.only(right: 2),
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: seatColors[s % seatColors.length],
-                                border: Border.all(color: Colors.black, width: 1.5),
-                              ),
-                            ))
-                        .toList(),
+                    left: 0,
+                    bottom: 0,
+                    child: Row(
+                      children: tokensHere
+                          .map((s) => Container(
+                                width: cell * 0.4,
+                                height: cell * 0.4,
+                                margin: const EdgeInsets.only(right: 2),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: seatColors[s % seatColors.length],
+                                  border: Border.all(
+                                      color: Colors.black, width: 1.5),
+                                ),
+                              ))
+                          .toList(),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        },
-      ),
-      const SizedBox(height: 14),
+                ],
+              ),
+            );
+          },
+        );
+      }),
+      const SizedBox(height: 10),
       _diceRow(dice, myTurn, () => sendMove({'action': 'roll'})),
     ],
   );
@@ -234,8 +253,9 @@ Widget ludoRenderer(BuildContext context, Room room, String myUserId,
       .toList();
   final dice = (state['dice'] as num?)?.toInt() ?? 0;
   final awaiting = state['awaitingMove'] == true;
-  final movable =
-      ((state['movableTokens'] as List?) ?? []).map((e) => (e as num).toInt()).toSet();
+  final movable = ((state['movableTokens'] as List?) ?? [])
+      .map((e) => (e as num).toInt())
+      .toSet();
   final myTurn = room.isMyTurn(myUserId);
   final mySeat = room.seatOf(myUserId);
   const safeAbsolute = {0, 8, 13, 21, 26, 34, 39, 47};
@@ -266,54 +286,58 @@ Widget ludoRenderer(BuildContext context, Room room, String myUserId,
       const Text('Main track (★ = safe square)',
           style: TextStyle(color: muted, fontWeight: FontWeight.w700)),
       const SizedBox(height: 6),
-      Wrap(
-        spacing: 3,
-        runSpacing: 3,
-        children: List.generate(52, (abs) {
-          final seatsHere = onTrack[abs] ?? [];
-          return Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: panel,
-              border: Border.all(
-                  color: safeAbsolute.contains(abs) ? lime : borderColor),
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Stack(
-              children: [
-                Text(safeAbsolute.contains(abs) ? '★' : '$abs',
-                    style: const TextStyle(fontSize: 8, color: muted)),
-                Center(
-                  child: Wrap(
-                    spacing: 1,
-                    children: seatsHere
-                        .map((s) => Container(
-                              width: 11,
-                              height: 11,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: seatColors[s % seatColors.length],
-                                border: Border.all(color: Colors.black),
-                              ),
-                            ))
-                        .toList(),
+      LayoutBuilder(builder: (context, constraints) {
+        final cell = ((constraints.maxWidth - 7 * 3) / 8).clamp(30.0, 52.0);
+        return Wrap(
+          spacing: 3,
+          runSpacing: 3,
+          children: List.generate(52, (abs) {
+            final seatsHere = onTrack[abs] ?? [];
+            return Container(
+              width: cell,
+              height: cell,
+              decoration: BoxDecoration(
+                color: panel,
+                border: Border.all(
+                    color: safeAbsolute.contains(abs) ? lime : borderColor),
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Stack(
+                children: [
+                  Text(safeAbsolute.contains(abs) ? '★' : '$abs',
+                      style: TextStyle(fontSize: cell * 0.26, color: muted)),
+                  Center(
+                    child: Wrap(
+                      spacing: 1,
+                      children: seatsHere
+                          .map((s) => Container(
+                                width: cell * 0.34,
+                                height: cell * 0.34,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: seatColors[s % seatColors.length],
+                                  border: Border.all(color: Colors.black),
+                                ),
+                              ))
+                          .toList(),
+                    ),
                   ),
-                ),
-              ],
-            ),
-          );
-        }),
-      ),
-      const SizedBox(height: 14),
+                ],
+              ),
+            );
+          }),
+        );
+      }),
+      const SizedBox(height: 10),
       _diceRow(dice, myTurn && !awaiting, () => sendMove({'action': 'roll'}),
           label: awaiting && myTurn ? 'Pick a glowing token 👇' : null),
       const SizedBox(height: 10),
       ...List.generate(tokens.length, (seat) {
         final isTurn = room.currentPlayerId == room.seats[seat].id;
         return Card(
+          margin: const EdgeInsets.only(bottom: 8),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.all(10),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -329,16 +353,20 @@ Widget ludoRenderer(BuildContext context, Room room, String myUserId,
                       style: const TextStyle(fontWeight: FontWeight.w800)),
                   if (isTurn)
                     const Text('  • rolling',
-                        style: TextStyle(color: lime, fontWeight: FontWeight.w700)),
+                        style: TextStyle(
+                            color: lime, fontWeight: FontWeight.w700)),
                 ]),
                 const SizedBox(height: 8),
                 Wrap(
                   spacing: 6,
                   runSpacing: 6,
                   children: List.generate(tokens[seat].length, (t) {
-                    final canMove =
-                        myTurn && seat == mySeat && awaiting && movable.contains(t);
+                    final canMove = myTurn &&
+                        seat == mySeat &&
+                        awaiting &&
+                        movable.contains(t);
                     final chip = Chip(
+                      visualDensity: VisualDensity.compact,
                       avatar: Container(
                         width: 12,
                         height: 12,
@@ -377,9 +405,12 @@ Widget _diceRow(int dice, bool canRoll, VoidCallback onRoll, {String? label}) {
       Text(dice >= 1 && dice <= 6 ? faces[dice - 1] : '🎲',
           style: const TextStyle(fontSize: 44)),
       const SizedBox(width: 16),
-      FilledButton(
-        onPressed: canRoll ? onRoll : null,
-        child: Text(label ?? (canRoll ? 'Roll dice' : 'Waiting…')),
+      Flexible(
+        child: FilledButton(
+          onPressed: canRoll ? onRoll : null,
+          child: Text(label ?? (canRoll ? 'Roll dice' : 'Waiting…'),
+              maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
       ),
     ],
   );
