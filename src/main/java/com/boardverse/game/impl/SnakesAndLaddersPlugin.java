@@ -38,6 +38,10 @@ public class SnakesAndLaddersPlugin implements GamePlugin {
         for (int i = 0; i < playerIds.size(); i++) positions.add(0);
         state.put("positions", positions);
         state.put("dice", 0);
+        // Monotonic roll counter (see LudoPlugin): fresh-roll detection
+        // must not rely on the lastEvent string changing — the winning
+        // roll's event doesn't even start with "Rolled".
+        state.put("rollSeq", 0);
         state.put("snakes", SNAKES);
         state.put("ladders", LADDERS);
         return state;
@@ -54,6 +58,8 @@ public class SnakesAndLaddersPlugin implements GamePlugin {
         List<Integer> positions = StateUtil.intList(state, "positions");
         int dice = 1 + random.nextInt(6);
         state.put("dice", dice);
+        state.put("rollSeq",
+                ((Number) state.getOrDefault("rollSeq", 0)).intValue() + 1);
         int from = positions.get(seat);
         int to = from + dice;
         String event;

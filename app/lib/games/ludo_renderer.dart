@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../audio/audio_manager.dart';
 import '../models.dart';
@@ -161,9 +162,40 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
     super.didUpdateWidget(old);
     if (old.room.code != widget.room.code) {
       _paths = const {};
+      _queuedPaths = null;
+      _diceRolling = false;
       _slide.stop();
       return;
     }
+
+    // Fresh-roll detection FIRST, before the token diff: a catch-up
+    // broadcast can carry roll + token move together, and the roll
+    // must still feed/start the tumble (slide queues behind it).
+    // Keyed on the server's monotonic rollSeq — NOT the lastEvent
+    // string, which repeats verbatim ("Rolled 6 — choose a token"
+    // twice, identical no-legal-move rolls, reconnect replays) and
+    // previously left the die tumbling forever with tokens locked.
+    final oldSeq = (old.room.state!['rollSeq'] as num?)?.toInt();
+    final newSeq = (widget.room.state!['rollSeq'] as num?)?.toInt();
+    final event = widget.room.lastEvent;
+    final isRollEvent = widget.room.state!['awaitingMove'] == true ||
+        event.contains('no legal move') ||
+        event.contains('roll again');
+    final rollChanged = (oldSeq != null && newSeq != null)
+        ? newSeq != oldSeq
+        : (isRollEvent && event != old.room.lastEvent);
+    if (rollChanged) {
+      _rollResult = (widget.room.state!['dice'] as num?)?.toInt();
+      _resultSeq++;
+      if (!_diceRolling) {
+        // Opponent/bot roll (or reconnect catch-up): tumble now.
+        // Set the flag synchronously so a token slide in this same
+        // update queues behind the die instead of starting instantly.
+        _diceRolling = true;
+        _rollSignal++;
+      }
+    }
+
     final oldTokens = (old.room.state!['tokens'] as List)
         .map((row) => (row as List).map((e) => (e as num).toInt()).toList())
         .toList();
@@ -180,21 +212,7 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
         }
       }
     }
-    if (changed.isEmpty) {
-      // No token moved: this update is a roll result (awaiting a token
-      // pick, or no legal move / roll again). Feed the tumbling die —
-      // or start the tumble now for an opponent/bot roll.
-      final event = widget.room.lastEvent;
-      final isRoll = widget.room.state!['awaitingMove'] == true ||
-          event.contains('no legal move') ||
-          event.contains('roll again');
-      if (isRoll && event != old.room.lastEvent) {
-        _rollResult = (widget.room.state!['dice'] as num?)?.toInt();
-        _resultSeq++;
-        if (!_diceRolling) _rollSignal++;
-      }
-      return;
-    }
+    if (changed.isEmpty) return;
     if (changed.length > 2) return;
     final offsets = _offsets;
     final paths = <String, List<Offset>>{};
@@ -270,7 +288,27 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
       final capture = _queuedCapture;
       _queuedPaths = null;
       _queuedCapture = false;
-      setState(() => _startSlide(paths, steps, capture: capture));
+      // Synchronous: registers the slide animation before the dice
+      // releases the audio queue, so turn/win sounds wait for it.
+      _startSlide(paths, steps, capture: capture);
+    }
+    // ALWAYS rebuild: status text, Roll button and token glow/tap are
+    // computed from _diceRolling in build(). Previously only the
+    // queued-slide path called setState, so after my own roll settled
+    // (awaiting token pick, no further broadcast coming) the board
+    // stayed on "Rolling…" with tokens locked until some unrelated
+    // rebuild happened by. This callback can fire during build
+    // (DiceTumbler.didUpdateWidget), so defer only then; a settle from
+    // the tumble controller rebuilds immediately, same frame as the
+    // land sound.
+    if (!mounted) return;
+    if (WidgetsBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    } else {
+      setState(() {});
     }
   }
 
@@ -478,6 +516,7 @@ class _LudoBoardState extends State<_LudoBoard> with TickerProviderStateMixin {
                       // during the ~1.5s roll.
                       setState(() {
                         _rollResult = null;
+                        _diceRolling = true;
                         _rollSignal++;
                       });
                       widget.sendMove({'action': 'roll'});

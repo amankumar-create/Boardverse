@@ -172,7 +172,8 @@ void main() {
 
     final boardTopLeft =
         tester.getTopLeft(find.byKey(const ValueKey('ludo-board')));
-    final cell = tester.getSize(find.byKey(const ValueKey('ludo-board'))).width / 15;
+    final cell =
+        tester.getSize(find.byKey(const ValueKey('ludo-board'))).width / 15;
 
     // Tap the shared cell's centre: moves my token.
     await tester.tapAt(boardTopLeft + Offset(13.5 * cell, 8.5 * cell));
@@ -191,5 +192,231 @@ void main() {
     moves.clear();
     await tester.tapAt(boardTopLeft + Offset(7.5 * cell, 2.5 * cell));
     expect(moves, isEmpty);
+  });
+
+  group('dice roll flow never sticks at Rolling', () {
+    Room room({
+      required int turn,
+      required String event,
+      required int dice,
+      required bool awaiting,
+      required int rollSeq,
+      List<List<int>> tokens = const [
+        [-1, -1, -1, 10],
+        [-1, 20, -1, -1],
+      ],
+      List<int> movable = const [],
+    }) =>
+        Room.fromJson({
+          'code': 'LUDO44',
+          'gameId': 'ludo',
+          'gameName': 'Ludo',
+          'hostId': '1',
+          'status': 'PLAYING',
+          'minPlayers': 2,
+          'maxPlayers': 2,
+          'seats': [
+            {'id': '1', 'displayName': 'aman69', 'bot': false, 'online': true},
+            {
+              'id': 'bot-1',
+              'displayName': 'BoardBot',
+              'bot': true,
+              'online': true
+            },
+          ],
+          'state': {
+            'players': ['1', 'bot-1'],
+            'turn': turn,
+            'finished': false,
+            'winner': null,
+            'lastEvent': event,
+            'tokens': tokens,
+            'startOffsets': [0, 26],
+            'dice': dice,
+            'rollSeq': rollSeq,
+            'awaitingMove': awaiting,
+            'movableTokens': movable,
+          },
+        });
+
+    Future<void> pumpRoom(
+        WidgetTester tester, Room r, List<Map<String, dynamic>> moves) async {
+      await tester.pumpWidget(MaterialApp(
+        theme: boardverseTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ludoRenderer(context, r, '1', moves.add),
+          ),
+        ),
+      ));
+    }
+
+    testWidgets(
+        'own roll 6 with identical event string settles, token tappable, '
+        'extra-turn roll 6 again also settles', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final moves = <Map<String, dynamic>>[];
+
+      // Previous roll event is already "Rolled 6 — choose a token"
+      // (e.g. bot's last roll); my fresh roll produces the SAME string.
+      await pumpRoom(
+          tester,
+          room(
+              turn: 0,
+              event: 'Rolled 6 — choose a token',
+              dice: 6,
+              awaiting: false,
+              rollSeq: 3),
+          moves);
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.text('Roll dice'), findsOneWidget);
+
+      await tester.tap(find.text('Roll dice'));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(moves, [
+        {'action': 'roll'}
+      ]);
+      expect(find.text('Rolling…'), findsWidgets);
+
+      // Server response lands mid-tumble: same event string, rollSeq+1.
+      await pumpRoom(
+          tester,
+          room(
+              turn: 0,
+              event: 'Rolled 6 — choose a token',
+              dice: 6,
+              awaiting: true,
+              rollSeq: 4,
+              movable: [0, 1, 2, 3]),
+          moves);
+      // Tumble runs ~1.5s total, then Rolling MUST clear on its own —
+      // no further broadcast arrives while awaiting my token pick.
+      await tester.pump(const Duration(milliseconds: 1700));
+      expect(find.text('Rolling…'), findsNothing);
+      expect(find.text('Pick a glowing token'), findsOneWidget);
+      expect(find.text('Pick token'), findsOneWidget);
+      expect(find.byKey(const ValueKey('dice-face-6')), findsOneWidget);
+
+      // Token actually tappable.
+      await tester.tap(find.byKey(const ValueKey('ludo-token-0-0')));
+      expect(moves.last, {'action': 'move', 'token': 0});
+
+      // Token out of base, extra roll (rolled 6): my turn again.
+      await pumpRoom(
+          tester,
+          room(
+              turn: 0,
+              event: 'Token out of base — extra roll!',
+              dice: 6,
+              awaiting: false,
+              rollSeq: 4,
+              tokens: const [
+                [0, -1, -1, 10],
+                [-1, 20, -1, -1],
+              ]),
+          moves);
+      await tester.pump(const Duration(milliseconds: 800)); // slide
+      expect(find.text('Roll dice'), findsOneWidget);
+
+      await tester.tap(find.text('Roll dice'));
+      await tester.pump(const Duration(milliseconds: 100));
+      // Slow server: still tumbling past 1.5s, settles when result lands
+      // (same value 6 again, same event string again).
+      await tester.pump(const Duration(milliseconds: 1800));
+      expect(find.text('Rolling…'), findsWidgets);
+      await pumpRoom(
+          tester,
+          room(
+              turn: 0,
+              event: 'Rolled 6 — choose a token',
+              dice: 6,
+              awaiting: true,
+              rollSeq: 5,
+              tokens: const [
+                [0, -1, -1, 10],
+                [-1, 20, -1, -1],
+              ],
+              movable: [0, 1, 2, 3]),
+          moves);
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(find.text('Rolling…'), findsNothing);
+      expect(find.text('Pick a glowing token'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('ludo-token-0-3')));
+      expect(moves.last, {'action': 'move', 'token': 3});
+    });
+
+    testWidgets('bot roll then my roll: both settle in sequence',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final moves = <Map<String, dynamic>>[];
+
+      await pumpRoom(
+          tester,
+          room(
+              turn: 1,
+              event: 'Token moved to 10',
+              dice: 4,
+              awaiting: false,
+              rollSeq: 7),
+          moves);
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // Bot roll broadcast: tumble starts with result known.
+      await pumpRoom(
+          tester,
+          room(
+              turn: 1,
+              event: 'Rolled 3 — choose a token',
+              dice: 3,
+              awaiting: true,
+              rollSeq: 8,
+              movable: [1]),
+          moves);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('Rolling…'), findsWidgets);
+
+      // Bot move broadcast mid-tumble: slide queues behind the die.
+      await pumpRoom(
+          tester,
+          room(
+              turn: 0,
+              event: 'Token moved to 23',
+              dice: 3,
+              awaiting: false,
+              rollSeq: 8,
+              tokens: const [
+                [-1, -1, -1, 10],
+                [-1, 23, -1, -1],
+              ]),
+          moves);
+      await tester.pump(const Duration(milliseconds: 1600));
+      expect(find.text('Rolling…'), findsNothing);
+      expect(find.text('Roll dice'), findsOneWidget);
+
+      // My roll settles and token pick unlocks.
+      await tester.tap(find.text('Roll dice'));
+      await tester.pump(const Duration(milliseconds: 100));
+      await pumpRoom(
+          tester,
+          room(
+              turn: 0,
+              event: 'Rolled 2 — choose a token',
+              dice: 2,
+              awaiting: true,
+              rollSeq: 9,
+              tokens: const [
+                [-1, -1, -1, 10],
+                [-1, 23, -1, -1],
+              ],
+              movable: [3]),
+          moves);
+      await tester.pump(const Duration(milliseconds: 1700));
+      expect(find.text('Rolling…'), findsNothing);
+      expect(find.text('Pick a glowing token'), findsOneWidget);
+    });
   });
 }

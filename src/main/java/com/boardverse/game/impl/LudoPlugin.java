@@ -54,6 +54,10 @@ public class LudoPlugin implements GamePlugin {
         state.put("tokens", tokens);
         state.put("startOffsets", startOffsets(playerIds.size()));
         state.put("dice", 0);
+        // Monotonic roll counter: lets clients tell a fresh roll apart
+        // from an identical lastEvent string ("Rolled 6 — choose a
+        // token" twice in a row) or a reconnect replay.
+        state.put("rollSeq", 0);
         state.put("awaitingMove", false);
         state.put("movableTokens", List.of());
         return state;
@@ -79,6 +83,8 @@ public class LudoPlugin implements GamePlugin {
         int seat = StateUtil.players(state).indexOf(playerId);
         int dice = 1 + random.nextInt(6);
         state.put("dice", dice);
+        state.put("rollSeq",
+                ((Number) state.getOrDefault("rollSeq", 0)).intValue() + 1);
         List<Integer> movable = movableTokens(state, seat, dice);
         if (movable.isEmpty()) {
             state.put("movableTokens", List.of());

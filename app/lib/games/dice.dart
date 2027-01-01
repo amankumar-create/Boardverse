@@ -20,6 +20,12 @@ import '../theme.dart';
 /// movement until the die has settled.
 const diceTumbleDuration = Duration(milliseconds: 1500);
 
+/// Hard cap on a tumble. If the result feed is ever missed (identical
+/// event string, reconnect replay, lost broadcast), the die settles on
+/// the server face ([DiceTumbler.value]) instead of spinning forever
+/// with the board locked in "Rolling…".
+const diceRollTimeout = Duration(milliseconds: 3000);
+
 class DiceTumbler extends StatefulWidget {
   /// Last settled server face (0 = never rolled).
   final int value;
@@ -54,6 +60,7 @@ class _DiceTumblerState extends State<DiceTumbler>
     with SingleTickerProviderStateMixin {
   late final AnimationController _ctrl;
   Timer? _faceTimer;
+  Timer? _timeoutTimer;
   final _rng = math.Random();
   bool _rolling = false;
   int _face = 0;
@@ -78,7 +85,12 @@ class _DiceTumblerState extends State<DiceTumbler>
     super.didUpdateWidget(old);
     if (widget.resultSeq != old.resultSeq && widget.result != null) {
       _result = widget.result;
-      if (_rolling) _maybeSettle();
+      if (_rolling) {
+        _maybeSettle();
+      } else {
+        // Late result after a timeout settle: snap to the true face.
+        _face = widget.result!;
+      }
     }
     if (widget.rollSignal != old.rollSignal) {
       _start();
@@ -102,6 +114,16 @@ class _DiceTumblerState extends State<DiceTumbler>
     widget.onRollingChanged?.call(true);
     _ctrl.forward(from: 0);
     _scheduleFace();
+    // Safety net: never stay in "Rolling…" past the cap, whatever the
+    // result feed did. Settles on the known result, else the server
+    // face currently in state.
+    _timeoutTimer?.cancel();
+    _timeoutTimer = Timer(diceRollTimeout, () {
+      if (!mounted || !_rolling) return;
+      _result ??= widget.value;
+      _tumbleDone = true;
+      _maybeSettle();
+    });
   }
 
   /// Faces cycle fast, then decelerate as the tumble runs out.
@@ -127,6 +149,7 @@ class _DiceTumblerState extends State<DiceTumbler>
     // -> face timer keeps cycling gently until the result lands here.
     if (!_rolling || !_tumbleDone || _result == null) return;
     _faceTimer?.cancel();
+    _timeoutTimer?.cancel();
     // Land sound at the settle moment. Notify first so the board can
     // register its token slide/reveal animation, THEN release queued
     // sounds — the your-turn ding waits for die + slide, in order.
@@ -143,6 +166,7 @@ class _DiceTumblerState extends State<DiceTumbler>
   void dispose() {
     AudioManager.instance.endAnimation('dice-$hashCode');
     _faceTimer?.cancel();
+    _timeoutTimer?.cancel();
     _ctrl.dispose();
     super.dispose();
   }

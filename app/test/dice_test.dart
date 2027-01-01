@@ -76,4 +76,34 @@ void main() {
     expect(rolling, [true, false]);
     expect(find.byKey(const ValueKey('dice-face-4')), findsOneWidget);
   });
+
+  testWidgets('same value rolled twice settles both times', (tester) async {
+    final rolling = <bool>[];
+    await tester.pumpWidget(harness(signal: 0, value: 6, onRolling: rolling.add));
+    for (var i = 1; i <= 2; i++) {
+      await tester.pumpWidget(
+          harness(signal: i, value: 6, onRolling: rolling.add));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpWidget(harness(
+          signal: i, value: 6, result: 6, resultSeq: i, onRolling: rolling.add));
+      await tester.pump(const Duration(milliseconds: 1600));
+      expect(find.byKey(const ValueKey('dice-face-6')), findsOneWidget);
+    }
+    expect(rolling, [true, false, true, false]);
+  });
+
+  testWidgets('safety timeout: result never fed, settles on server face ~3s',
+      (tester) async {
+    final rolling = <bool>[];
+    await tester.pumpWidget(harness(signal: 0, value: 2, onRolling: rolling.add));
+    // Tap; server state face updates to 6 but the result feed is missed
+    // (identical event string / reconnect replay).
+    await tester.pumpWidget(harness(signal: 1, value: 6, onRolling: rolling.add));
+    await tester.pump(const Duration(milliseconds: 2500));
+    expect(rolling, [true], reason: 'still tumbling before the cap');
+    await tester.pump(const Duration(milliseconds: 700));
+    expect(rolling, [true, false],
+        reason: 'Rolling can never stick past ~3s');
+    expect(find.byKey(const ValueKey('dice-face-6')), findsOneWidget);
+  });
 }

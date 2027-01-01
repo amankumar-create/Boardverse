@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../audio/audio_manager.dart';
 import '../models.dart';
@@ -42,17 +43,27 @@ class _SnakesBoardState extends State<_SnakesBoard> {
     super.didUpdateWidget(old);
     if (old.room.code != widget.room.code) {
       _frozenPositions = null;
+      _diceRolling = false;
       return;
     }
     // A roll landed: positions/dice/event changed in one update.
-    final rolled = widget.room.lastEvent != old.room.lastEvent &&
-        widget.room.lastEvent.startsWith('Rolled');
+    // Keyed on the server's monotonic rollSeq — the lastEvent string
+    // can repeat verbatim, and the winning roll's event ("Reached
+    // 100…") doesn't start with "Rolled" at all; both previously left
+    // the die tumbling forever. Event check is the old-server fallback.
+    final oldSeq = (old.room.state!['rollSeq'] as num?)?.toInt();
+    final newSeq = (widget.room.state!['rollSeq'] as num?)?.toInt();
+    final rolled = (oldSeq != null && newSeq != null)
+        ? newSeq != oldSeq
+        : (widget.room.lastEvent != old.room.lastEvent &&
+            widget.room.lastEvent.startsWith('Rolled'));
     if (!rolled) return;
     _rollResult = (widget.room.state!['dice'] as num?)?.toInt();
     _resultSeq++;
     if (!_diceRolling) {
       // Opponent/bot roll: freeze tokens where they were, tumble now.
       _frozenPositions = _positionsOf(old.room);
+      _diceRolling = true;
       _rollSignal++;
     }
     // My roll: positions were frozen at tap time; result feeds the die.
@@ -60,7 +71,15 @@ class _SnakesBoardState extends State<_SnakesBoard> {
 
   void _onDiceRollingChanged(bool rolling) {
     _diceRolling = rolling;
-    if (!rolling && mounted) {
+    if (rolling) {
+      // Button label/enabled derive from _diceRolling in build(); this
+      // callback fires during build, so rebuild next frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+      return;
+    }
+    if (mounted) {
       // Reveal = token animation start: sound fires with it, and the
       // reveal is registered so turn/win sounds wait for it to land.
       // (Called before the dice animation is released.)
@@ -71,7 +90,17 @@ class _SnakesBoardState extends State<_SnakesBoard> {
           : event.contains('climbed a ladder')
               ? AudioEvent.phaseChange
               : AudioEvent.tokenMove);
-      setState(() => _frozenPositions = null); // reveal the move
+      _frozenPositions = null; // reveal the move
+      // Settle can land during build (slow-server result arrival);
+      // setState then would throw, so defer only in that phase.
+      if (WidgetsBinding.instance.schedulerPhase ==
+          SchedulerPhase.persistentCallbacks) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) setState(() {});
+        });
+      } else {
+        setState(() {});
+      }
       // Release after the 350ms reveal (onEnd below may not fire if
       // the token's container didn't implicitly animate).
       Future.delayed(const Duration(milliseconds: 380), () {
@@ -198,6 +227,7 @@ class _SnakesBoardState extends State<_SnakesBoard> {
                         setState(() {
                           _frozenPositions = _positionsOf(widget.room);
                           _rollResult = null;
+                          _diceRolling = true;
                           _rollSignal++;
                         });
                         widget.sendMove({'action': 'roll'});
