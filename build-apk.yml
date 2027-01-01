@@ -1,0 +1,58 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "app/**"
+      - ".github/workflows/build-apk.yml"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      # The repo was pushed without binary files, so the Gradle wrapper jar
+      # and launcher icons are missing. Regenerate them from a scratch
+      # project and copy over only the missing pieces (lib/ and pubspec
+      # stay untouched).
+      - name: Restore missing Android binary files
+        run: |
+          flutter create --platforms=android --project-name boardverse_app /tmp/scaffold
+          cp /tmp/scaffold/android/gradle/wrapper/gradle-wrapper.jar app/android/gradle/wrapper/
+          for d in app/android/app/src/main/res/mipmap-*; do
+            name=$(basename "$d")
+            cp "/tmp/scaffold/android/app/src/main/res/$name/ic_launcher.png" "$d/" 2>/dev/null || true
+          done
+
+      # Release builds need INTERNET permission; add it if absent.
+      - name: Ensure INTERNET permission
+        run: |
+          MANIFEST=app/android/app/src/main/AndroidManifest.xml
+          grep -q "android.permission.INTERNET" "$MANIFEST" || \
+            sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application|' "$MANIFEST"
+
+      - name: Build release APK
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build apk --release \
+            --dart-define=API_BASE=https://boardverse-tho7.onrender.com
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: boardverse-apk
+          path: app/build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 30
