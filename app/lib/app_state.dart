@@ -370,6 +370,15 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Rematch negotiation in a finished 2-player room. The server
+  /// broadcasts the new state (pending prompt, declined, or the fresh
+  /// game with seats swapped); vs a bot it restarts instantly.
+  void rematch(String action) {
+    if (currentRoom != null) {
+      _send({'type': 'REMATCH', 'code': currentRoom!.code, 'action': action});
+    }
+  }
+
   void sendMove(Map<String, dynamic> move) {
     final room = currentRoom;
     if (room == null || me == null) return;

@@ -67,6 +67,11 @@ class Room {
   final int maxPlayers;
   final List<Seat> seats;
   final Json? state;
+  // Rematch negotiation (2-seat finished rooms): who asked, who said no,
+  // who already left the finished room.
+  final String? rematchRequestedBy;
+  final String? rematchDeclinedBy;
+  final List<String> rematchLeft;
 
   Room.fromJson(Json j)
       : code = j['code'] as String,
@@ -81,7 +86,11 @@ class Room {
             .toList(),
         state = j['state'] == null
             ? null
-            : Map<String, dynamic>.from(j['state'] as Map);
+            : Map<String, dynamic>.from(j['state'] as Map),
+        rematchRequestedBy = j['rematchRequestedBy']?.toString(),
+        rematchDeclinedBy = j['rematchDeclinedBy']?.toString(),
+        rematchLeft =
+            ((j['rematchLeft'] as List?) ?? []).map((e) => '$e').toList();
 
   /// Same room with a replaced game state (optimistic move rendering and
   /// rollback to the last server-confirmed state).
@@ -105,6 +114,9 @@ class Room {
           }
       ],
       'state': newState,
+      'rematchRequestedBy': rematchRequestedBy,
+      'rematchDeclinedBy': rematchDeclinedBy,
+      'rematchLeft': rematchLeft,
     });
     return room;
   }

@@ -265,6 +265,7 @@ Client → server:
 {"type":"MOVE","code":"K7PX2A","move":{"action":"roll"}}   // move shape is per-game
 {"type":"CHAT","code":"K7PX2A","text":"gg"}
 {"type":"LEAVE_ROOM","code":"K7PX2A"}
+{"type":"REMATCH","code":"K7PX2A","action":"request"}  // request|accept|decline, finished 2P rooms
 {"type":"PING"}
 ```
 

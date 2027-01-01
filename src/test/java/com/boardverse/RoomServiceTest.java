@@ -9,6 +9,7 @@ import com.boardverse.game.impl.PunchlinePlugin;
 import com.boardverse.game.impl.SnakesAndLaddersPlugin;
 import com.boardverse.game.impl.TicTacToePlugin;
 import com.boardverse.service.RoomService;
+import com.boardverse.service.SocialService;
 import com.boardverse.ws.PresenceService;
 import org.junit.jupiter.api.Test;
 
@@ -20,14 +21,42 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class RoomServiceTest {
 
+    /** Counts recorded results instead of touching a database. */
+    private static class CountingSocial extends SocialService {
+        int recorded;
+        CountingSocial() { super(null, null, null, null, null); }
+        @Override
+        public Map<String, Object> recordMatchResult(
+                String gameName, List<String> humanPlayerIds, List<String> winnerIds) {
+            recorded++;
+            return null;
+        }
+    }
+
+    private final CountingSocial social = new CountingSocial();
+
     private RoomService rooms() {
         GameRegistry registry = new GameRegistry(List.of(
                 new ConnectFourPlugin(), new SnakesAndLaddersPlugin(),
                 new LudoPlugin(), new TicTacToePlugin(), new ChessPlugin(),
                 new PunchlinePlugin()));
-        // SocialService only touched on match finish; PresenceService is
-        // session-free here (broadcasts go nowhere).
-        return new RoomService(registry, null, new PresenceService());
+        // PresenceService is session-free here (broadcasts go nowhere).
+        return new RoomService(registry, social, new PresenceService());
+    }
+
+    /** Finished 2P tic-tac-toe: seat 0 (user 1) wins the top row. */
+    private RoomService.Room finishedTtt(RoomService svc) throws Exception {
+        var room = svc.createRoom(user(1, "Aman"), "tic-tac-toe", false, 2);
+        String code = (String) svc.roomView(room).get("code");
+        svc.joinRoom(user(2, "Priya"), code);
+        svc.startRoom(user(1, "Aman"), code);
+        svc.makeMove(user(1, "Aman"), code, Map.of("cell", 0));
+        svc.makeMove(user(2, "Priya"), code, Map.of("cell", 3));
+        svc.makeMove(user(1, "Aman"), code, Map.of("cell", 1));
+        svc.makeMove(user(2, "Priya"), code, Map.of("cell", 4));
+        svc.makeMove(user(1, "Aman"), code, Map.of("cell", 2));
+        assertEquals("FINISHED", roomViewStatus(svc, room));
+        return room;
     }
 
     private User user(long id, String name) throws Exception {
@@ -112,6 +141,115 @@ class RoomServiceTest {
         assertEquals("PLAYING", listed.get(1).get("status"));
         assertEquals("2", listed.get(1).get("hostId"));
         assertFalse(listed.get(0).containsKey("state"), "no game state in lobby list");
+    }
+
+    @Test
+    void rematchRequestThenAcceptRestartsWithSeatsSwapped() throws Exception {
+        RoomService svc = rooms();
+        var room = finishedTtt(svc);
+        String code = (String) svc.roomView(room).get("code");
+        assertEquals(1, social.recorded);
+
+        svc.rematch(user(2, "Priya"), code, "request");
+        assertEquals("FINISHED", roomViewStatus(svc, room));
+        assertEquals("2", svc.roomView(room).get("rematchRequestedBy"));
+
+        svc.rematch(user(1, "Aman"), code, "accept");
+        assertEquals("PLAYING", roomViewStatus(svc, room));
+        assertNull(svc.roomView(room).get("rematchRequestedBy"));
+        // Seats swapped: Priya is X (seat 0) this time, fresh board.
+        assertEquals("2", seats(svc, room).get(0).get("id"));
+        assertEquals("1", seats(svc, room).get(1).get("id"));
+        @SuppressWarnings("unchecked")
+        var state = (Map<String, Object>) svc.roomView(room).get("state");
+        assertEquals(List.of(0, 0, 0, 0, 0, 0, 0, 0, 0), state.get("board"));
+        assertEquals(1, social.recorded, "no double-record on restart");
+
+        // Second match records separately when it finishes.
+        svc.makeMove(user(2, "Priya"), code, Map.of("cell", 0));
+        svc.makeMove(user(1, "Aman"), code, Map.of("cell", 3));
+        svc.makeMove(user(2, "Priya"), code, Map.of("cell", 1));
+        svc.makeMove(user(1, "Aman"), code, Map.of("cell", 4));
+        svc.makeMove(user(2, "Priya"), code, Map.of("cell", 2));
+        assertEquals("FINISHED", roomViewStatus(svc, room));
+        assertEquals(2, social.recorded);
+    }
+
+    @Test
+    void bothTappingRematchStartsImmediately() throws Exception {
+        RoomService svc = rooms();
+        var room = finishedTtt(svc);
+        String code = (String) svc.roomView(room).get("code");
+        svc.rematch(user(1, "Aman"), code, "request");
+        svc.rematch(user(2, "Priya"), code, "request");
+        assertEquals("PLAYING", roomViewStatus(svc, room));
+    }
+
+    @Test
+    void rematchDeclineAndCancelClearTheRequest() throws Exception {
+        RoomService svc = rooms();
+        var room = finishedTtt(svc);
+        String code = (String) svc.roomView(room).get("code");
+        svc.rematch(user(1, "Aman"), code, "request");
+        svc.rematch(user(2, "Priya"), code, "decline");
+        assertEquals("FINISHED", roomViewStatus(svc, room));
+        assertNull(svc.roomView(room).get("rematchRequestedBy"));
+        assertEquals("2", svc.roomView(room).get("rematchDeclinedBy"));
+        // Decliner changing their mind re-opens negotiation.
+        svc.rematch(user(2, "Priya"), code, "request");
+        assertEquals("2", svc.roomView(room).get("rematchRequestedBy"));
+        assertNull(svc.roomView(room).get("rematchDeclinedBy"));
+        // Requester cancelling their own ask.
+        svc.rematch(user(2, "Priya"), code, "decline");
+        assertNull(svc.roomView(room).get("rematchRequestedBy"));
+        assertNull(svc.roomView(room).get("rematchDeclinedBy"));
+    }
+
+    @Test
+    void leavingFinishedRoomKillsPendingRematch() throws Exception {
+        RoomService svc = rooms();
+        var room = finishedTtt(svc);
+        String code = (String) svc.roomView(room).get("code");
+        svc.rematch(user(1, "Aman"), code, "request");
+        svc.leaveRoom(user(2, "Priya"), code);
+        assertEquals(List.of("2"), svc.roomView(room).get("rematchLeft"));
+        assertThrows(IllegalArgumentException.class,
+                () -> svc.rematch(user(1, "Aman"), code, "request"));
+        // Requester leaving clears their own pending ask.
+        var room2 = finishedTtt(svc);
+        String code2 = (String) svc.roomView(room2).get("code");
+        svc.rematch(user(1, "Aman"), code2, "request");
+        svc.leaveRoom(user(1, "Aman"), code2);
+        assertNull(svc.roomView(room2).get("rematchRequestedBy"));
+        assertEquals(List.of("1"), svc.roomView(room2).get("rematchLeft"));
+    }
+
+    @Test
+    void rematchVsBotRestartsInstantly() throws Exception {
+        RoomService svc = rooms();
+        var room = svc.createRoom(user(1, "Aman"), "tic-tac-toe", true, 2);
+        String code = (String) svc.roomView(room).get("code");
+        assertThrows(IllegalArgumentException.class,
+                () -> svc.rematch(user(1, "Aman"), code, "request"),
+                "no rematch mid-game");
+        // Force the finished state (bot replies are async >=1s, so playing
+        // a full bot game here would make the test slow and random).
+        Field status = RoomService.Room.class.getDeclaredField("status");
+        status.setAccessible(true);
+        status.set(room, "FINISHED");
+        svc.rematch(user(1, "Aman"), code, "request");
+        assertEquals("PLAYING", roomViewStatus(svc, room), "bot auto-accepts");
+        assertEquals(true, seats(svc, room).get(0).get("bot"),
+                "seats swapped: bot is X this time");
+    }
+
+    @Test
+    void rematchRejectedForMultiplayerAndUnfinished() throws Exception {
+        RoomService svc = rooms();
+        var room = svc.createRoom(user(1, "Aman"), "ludo", true, 4);
+        String code = (String) svc.roomView(room).get("code");
+        assertThrows(IllegalArgumentException.class,
+                () -> svc.rematch(user(1, "Aman"), code, "request"));
     }
 
     private String roomViewStatus(RoomService svc, RoomService.Room room) {

@@ -31,6 +31,7 @@ import java.util.Map;
  *   {"type":"DM_SEND","toUserId":"7","text":"hi","clientTag":"..."}
  *   {"type":"DM_READ","userId":"7"}
  *   {"type":"LEAVE_ROOM","code":"ABC123"}
+ *   {"type":"REMATCH","code":"ABC123","action":"request|accept|decline"}
  *   {"type":"PING"}
  * Server -> client:
  *   WELCOME {user, online:[userIds]}, PRESENCE {online}, LOBBY {rooms},
@@ -135,6 +136,9 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
                     }
                 }
                 case "LEAVE_ROOM" -> rooms.leaveRoom(user, String.valueOf(msg.get("code")));
+                case "REMATCH" -> rooms.rematch(user,
+                        String.valueOf(msg.get("code")),
+                        String.valueOf(msg.getOrDefault("action", "request")));
                 case "DM_SEND" -> {
                     // Persist first (offline recipient reads on open), then
                     // push to recipient + echo to sender's sessions so the

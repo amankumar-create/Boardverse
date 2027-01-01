@@ -150,33 +150,43 @@ class _RoomScreenState extends State<RoomScreen> {
                                       child: Padding(
                                         padding: const EdgeInsets.symmetric(
                                             horizontal: 14, vertical: 10),
-                                        child: Row(children: [
-                                          Expanded(
-                                            child: Text(
-                                              winnerSeat == null
-                                                  ? ((room.state?['winners']
-                                                                  as List?)
-                                                              ?.isNotEmpty ==
-                                                          true
-                                                      ? '🎉🏆 Joint winners!'
-                                                      : '🤝 It\'s a draw!')
-                                                  : winnerSeat.id == me.id
-                                                      ? '🎉🏆 You win! +100 ⭐'
-                                                      : '🏆 ${winnerSeat.displayName} wins',
-                                              style: TextStyle(
-                                                  fontSize: 17,
-                                                  fontWeight: FontWeight.w900,
-                                                  color: context.pal.fg(lime)),
-                                            ),
-                                          ),
-                                          FilledButton(
-                                            onPressed: () {
-                                              state.leaveRoom();
-                                              widget.onLeave();
-                                            },
-                                            child: const Text('🏠 Lobby'),
-                                          ),
-                                        ]),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [
+                                            Row(children: [
+                                              Expanded(
+                                                child: Text(
+                                                  winnerSeat == null
+                                                      ? ((room.state?['winners']
+                                                                      as List?)
+                                                                  ?.isNotEmpty ==
+                                                              true
+                                                          ? '🎉🏆 Joint winners!'
+                                                          : '🤝 It\'s a draw!')
+                                                      : winnerSeat.id == me.id
+                                                          ? '🎉🏆 You win! +100 ⭐'
+                                                          : '🏆 ${winnerSeat.displayName} wins',
+                                                  style: TextStyle(
+                                                      fontSize: 17,
+                                                      fontWeight:
+                                                          FontWeight.w900,
+                                                      color: context.pal
+                                                          .fg(lime)),
+                                                ),
+                                              ),
+                                              FilledButton(
+                                                onPressed: () {
+                                                  state.leaveRoom();
+                                                  widget.onLeave();
+                                                },
+                                                child: const Text('🏠 Lobby'),
+                                              ),
+                                            ]),
+                                            if (room.seats.length == 2)
+                                              _rematchArea(state, room, me),
+                                          ],
+                                        ),
                                       ),
                                     ),
                                   if (room.state != null) ...[
@@ -276,6 +286,90 @@ class _RoomScreenState extends State<RoomScreen> {
             ),
           ),
         ]),
+      ),
+    );
+  }
+
+  /// Rematch row inside the finished card (2-seat rooms only). States:
+  /// idle -> 🔁 Rematch; I asked -> waiting + cancel; they asked ->
+  /// Accept/Decline prompt; they declined or left -> muted note.
+  /// Vs a bot the tap restarts instantly (server auto-accepts).
+  Widget _rematchArea(AppState state, Room room, User me) {
+    final other = room.seats.firstWhere((s) => s.id != me.id,
+        orElse: () => room.seats.first);
+    final accent = gameAccent(room.gameId);
+    Widget note(String text) => Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Text(text,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  color: context.pal.muted,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700)),
+        );
+    if (room.rematchRequestedBy == other.id && !other.bot) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Column(children: [
+          Text('🔁 ${other.displayName} wants a rematch!',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w900,
+                  color: context.pal.fg(accent))),
+          const SizedBox(height: 8),
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            FilledButton(
+              onPressed: () => state.rematch('accept'),
+              style: FilledButton.styleFrom(
+                  backgroundColor: lime, foregroundColor: Colors.black),
+              child: const Text('✅ Accept'),
+            ),
+            const SizedBox(width: 10),
+            OutlinedButton(
+              onPressed: () => state.rematch('decline'),
+              child: const Text('✕ Decline'),
+            ),
+          ]),
+        ]),
+      );
+    }
+    if (!other.bot && room.rematchLeft.contains(other.id)) {
+      return note('👋 ${other.displayName} left');
+    }
+    if (room.rematchRequestedBy == me.id) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 10),
+        child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Flexible(
+            child: Text('⏳ Waiting for ${other.displayName}…',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                    color: context.pal.muted,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 10),
+          OutlinedButton(
+            onPressed: () => state.rematch('decline'),
+            child: const Text('✕ Cancel'),
+          ),
+        ]),
+      );
+    }
+    if (!other.bot && room.rematchDeclinedBy == other.id) {
+      return note('🙅 ${other.displayName} declined the rematch');
+    }
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Center(
+        child: FilledButton(
+          onPressed: () => state.rematch('request'),
+          style: FilledButton.styleFrom(
+              backgroundColor: accent, foregroundColor: Colors.black),
+          child: const Text('🔁 Rematch'),
+        ),
       ),
     );
   }

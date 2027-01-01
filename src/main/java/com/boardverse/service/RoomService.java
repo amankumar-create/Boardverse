@@ -37,6 +37,11 @@ public class RoomService {
         ScheduledFuture<?> phaseTimer;
         /** Bot seats with an action already scheduled (avoid duplicates). */
         final Set<String> botScheduled = ConcurrentHashMap.newKeySet();
+        // Rematch negotiation (2-seat rooms, after FINISHED): who asked,
+        // who said no, and who already left the finished room.
+        volatile String rematchRequestedBy;
+        volatile String rematchDeclinedBy;
+        final Set<String> rematchLeft = ConcurrentHashMap.newKeySet();
 
         Room(String code, String gameId, String hostId, int capacity) {
             this.code = code;
@@ -173,6 +178,97 @@ public class RoomService {
                 }
             }
         }
+        // Finished-room leave: seat stays (result screen still names both
+        // players) but any pending rematch dies and the other player sees
+        // they are gone. Room is dropped once every human has left.
+        if ("FINISHED".equals(room.status)
+                && room.seats.stream().anyMatch(s -> s.id().equals(uid))) {
+            synchronized (room) {
+                room.rematchLeft.add(uid);
+                if (uid.equals(room.rematchRequestedBy)) {
+                    room.rematchRequestedBy = null;
+                }
+                if (room.seats.stream().filter(s -> !s.bot())
+                        .allMatch(s -> room.rematchLeft.contains(s.id()))) {
+                    rooms.remove(room.code);
+                } else {
+                    broadcastRoom(room);
+                }
+            }
+        }
+    }
+
+    // ---------- rematch (2-seat rooms) ----------
+    /**
+     * Rematch negotiation after a 2-player match. action is one of
+     * request | accept | decline. A request against a bot restarts at
+     * once (bot auto-accepts); against a human it pends until they accept
+     * (or tap Rematch themselves, which counts as accepting), decline, or
+     * leave. Restart swaps seats so colours/first move alternate.
+     */
+    public void rematch(User user, String code, String action) {
+        Room room = requireRoom(code);
+        String uid = String.valueOf(user.getId());
+        synchronized (room) {
+            if (!"FINISHED".equals(room.status)) {
+                throw new IllegalArgumentException("Match is not finished");
+            }
+            if (room.seats.size() != 2) {
+                throw new IllegalArgumentException("Rematch is for 2-player matches");
+            }
+            room.seats.stream().filter(s -> s.id().equals(uid))
+                    .findFirst().orElseThrow(
+                            () -> new IllegalArgumentException("Not in this room"));
+            Seat other = room.seats.stream().filter(s -> !s.id().equals(uid))
+                    .findFirst().orElseThrow();
+            switch (action == null ? "" : action) {
+                case "request", "accept" -> {
+                    if (other.bot()) {
+                        restartRematch(room);
+                        return;
+                    }
+                    if (room.rematchLeft.contains(other.id())) {
+                        throw new IllegalArgumentException(
+                                other.displayName() + " already left");
+                    }
+                    if (other.id().equals(room.rematchRequestedBy)) {
+                        restartRematch(room); // both tapped: go
+                        return;
+                    }
+                    if (uid.equals(room.rematchDeclinedBy)) {
+                        room.rematchDeclinedBy = null; // changed my mind
+                    }
+                    room.rematchRequestedBy = uid;
+                    broadcastRoom(room);
+                }
+                case "decline" -> {
+                    if (uid.equals(room.rematchRequestedBy)) {
+                        room.rematchRequestedBy = null; // cancel my own ask
+                    } else if (other.id().equals(room.rematchRequestedBy)) {
+                        room.rematchRequestedBy = null;
+                        room.rematchDeclinedBy = uid;
+                    }
+                    broadcastRoom(room);
+                }
+                default -> throw new IllegalArgumentException(
+                        "Unknown rematch action: " + action);
+            }
+        }
+    }
+
+    /** Fresh match in the same room: seats swap, points record anew. */
+    private void restartRematch(Room room) {
+        Seat first = room.seats.get(0);
+        room.seats.set(0, room.seats.get(1));
+        room.seats.set(1, first);
+        room.rematchRequestedBy = null;
+        room.rematchDeclinedBy = null;
+        room.rematchLeft.clear();
+        room.botScheduled.clear();
+        // startGame re-inits plugin state with the swapped seat order and
+        // resets rewarded, so this match's result records separately.
+        startGame(room);
+        broadcastLobby(); // live human game reappears in Rooms tab
     }
 
     // ---------- gameplay ----------
@@ -310,6 +406,9 @@ public class RoomService {
                 "avatarColor", s.avatarColor(),
                 "online", s.bot() || presence.isOnline(s.id()))).toList());
         view.put("state", registry.require(room.gameId).publicState(room.state, viewerId));
+        view.put("rematchRequestedBy", room.rematchRequestedBy);
+        view.put("rematchDeclinedBy", room.rematchDeclinedBy);
+        view.put("rematchLeft", List.copyOf(room.rematchLeft));
         return view;
     }
 
