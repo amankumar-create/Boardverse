@@ -164,7 +164,11 @@ class _RoomScreenState extends State<RoomScreen> {
                                     Expanded(
                                       child: Text(
                                         winnerSeat == null
-                                            ? '🤝 It\'s a draw!'
+                                            ? ((room.state?['winners'] as List?)
+                                                        ?.isNotEmpty ==
+                                                    true
+                                                ? '🏆 Joint winners!'
+                                                : '🤝 It\'s a draw!')
                                             : winnerSeat.id == me.id
                                                 ? '🏆 You win! +100 pts'
                                                 : '🏆 ${winnerSeat.displayName} wins',
@@ -271,7 +275,10 @@ class _RoomScreenState extends State<RoomScreen> {
         separatorBuilder: (_, __) => const SizedBox(width: 6),
         itemBuilder: (context, i) {
           final seat = room.seats[i];
-          final isTurn = room.isPlaying && room.currentPlayerId == seat.id;
+          // Simultaneous-phase games (Punchline) have no single turn.
+          final isTurn = room.isPlaying &&
+              room.state?['phase'] == null &&
+              room.currentPlayerId == seat.id;
           return InkWell(
             onTap: seat.bot ? null : () => openProfile(context, seat.id),
             borderRadius: BorderRadius.circular(999),

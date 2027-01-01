@@ -5,6 +5,7 @@ import com.boardverse.game.GameRegistry;
 import com.boardverse.game.impl.ChessPlugin;
 import com.boardverse.game.impl.ConnectFourPlugin;
 import com.boardverse.game.impl.LudoPlugin;
+import com.boardverse.game.impl.PunchlinePlugin;
 import com.boardverse.game.impl.SnakesAndLaddersPlugin;
 import com.boardverse.game.impl.TicTacToePlugin;
 import com.boardverse.service.RoomService;
@@ -22,7 +23,8 @@ class RoomServiceTest {
     private RoomService rooms() {
         GameRegistry registry = new GameRegistry(List.of(
                 new ConnectFourPlugin(), new SnakesAndLaddersPlugin(),
-                new LudoPlugin(), new TicTacToePlugin(), new ChessPlugin()));
+                new LudoPlugin(), new TicTacToePlugin(), new ChessPlugin(),
+                new PunchlinePlugin()));
         // SocialService only touched on match finish; PresenceService is
         // session-free here (broadcasts go nowhere).
         return new RoomService(registry, null, new PresenceService());
@@ -75,6 +77,21 @@ class RoomServiceTest {
         svc.joinRoom(user(3, "Rohan"), code);
         assertThrows(IllegalArgumentException.class,
                 () -> svc.joinRoom(user(4, "Extra"), code), "4th join exceeds room size 3");
+    }
+
+    @Test
+    void punchlineAiRoomStartsWithRoundsOptionAndSafeView() throws Exception {
+        RoomService svc = rooms();
+        var room = svc.createRoom(user(1, "Aman"), "punchline", true, 3,
+                Map.of("rounds", 3));
+        assertEquals("PLAYING", roomViewStatus(svc, room));
+        assertEquals(3, seats(svc, room).size(), "host + 2 bots");
+        @SuppressWarnings("unchecked")
+        var state = (Map<String, Object>) svc.roomView(room, "1").get("state");
+        assertEquals("ANSWER", state.get("phase"));
+        assertEquals(3, state.get("totalRounds"));
+        assertTrue(state.keySet().stream().noneMatch(k -> k.startsWith("_")),
+                "author mapping never in client state");
     }
 
     private String roomViewStatus(RoomService svc, RoomService.Room room) {

@@ -86,6 +86,7 @@ CustomPainter _painterFor(String gameId) => switch (gameId) {
       'snakes-and-ladders' => const _SnakesTilePainter(),
       'connect-four' => const _ConnectFourTilePainter(),
       'tic-tac-toe' => const _TicTacToeTilePainter(),
+      'punchline' => const _PunchlineTilePainter(),
       _ => const _DiceTilePainter(),
     };
 
@@ -512,6 +513,74 @@ class _DiceTilePainter extends _TilePainter {
         ..quadraticBezierTo(x * u, y * u, (x - s) * u, y * u)
         ..quadraticBezierTo(x * u, y * u, x * u, (y - s) * u);
       canvas.drawPath(p, fill(lime.withValues(alpha: 0.8)));
+    }
+  }
+}
+
+/// Punchline: big lime speech bubble with a "?", smaller bubbles laughing
+/// along — anonymous answers, one gets the votes.
+class _PunchlineTilePainter extends _TilePainter {
+  const _PunchlineTilePainter();
+
+  void bubble(Canvas canvas, double u, double x, double y, double w, double h,
+      Color color, {bool tailLeft = true}) {
+    final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(x * u, y * u, w * u, h * u), Radius.circular(9 * u));
+    // Shadow + body + tail.
+    canvas.drawRRect(rect.shift(Offset(1.5 * u, 2.5 * u)),
+        fill(Colors.black.withValues(alpha: 0.5)));
+    final tail = Path();
+    final tx = tailLeft ? x + w * 0.22 : x + w * 0.62;
+    tail
+      ..moveTo(tx * u, (y + h - 1) * u)
+      ..lineTo((tx + (tailLeft ? -4 : 12)) * u, (y + h + 11) * u)
+      ..lineTo((tx + 14) * u, (y + h - 1) * u)
+      ..close();
+    canvas.drawPath(tail, fill(color));
+    canvas.drawRRect(rect, fill(color));
+  }
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    // Back bubbles (other players' anonymous answers).
+    bubble(canvas, u, 52, 8, 40, 26, const Color(0xFF2A3318), tailLeft: false);
+    bubble(canvas, u, 6, 58, 34, 22, Colors.white.withValues(alpha: 0.85));
+    // Main lime bubble.
+    bubble(canvas, u, 14, 16, 58, 44, lime);
+    // "?" in the main bubble.
+    final tp = TextPainter(
+      text: TextSpan(
+        text: '?',
+        style: TextStyle(
+          fontSize: 38 * u,
+          fontWeight: FontWeight.w900,
+          color: Colors.black,
+          height: 1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, Offset(43 * u - tp.width / 2, 38 * u - tp.height / 2));
+    // Laugh dots in the white bubble + vote check.
+    for (var i = 0; i < 3; i++) {
+      canvas.drawCircle(Offset((16 + i * 8) * u, 69 * u), 2.4 * u,
+          fill(const Color(0xFF141A08)));
+    }
+    canvas.drawCircle(Offset(76 * u, 66 * u), 11 * u, fill(lime));
+    final check = Path()
+      ..moveTo(70 * u, 66 * u)
+      ..lineTo(74.5 * u, 70.5 * u)
+      ..lineTo(82 * u, 61 * u);
+    canvas.drawPath(check, stroke(Colors.black, 3.4 * u));
+    // Sparkles.
+    for (final (x, y, s) in [(88.0, 44.0, 4.5), (10.0, 10.0, 3.5)]) {
+      final p = Path()
+        ..moveTo(x * u, (y - s) * u)
+        ..quadraticBezierTo(x * u, y * u, (x + s) * u, y * u)
+        ..quadraticBezierTo(x * u, y * u, x * u, (y + s) * u)
+        ..quadraticBezierTo(x * u, y * u, (x - s) * u, y * u)
+        ..quadraticBezierTo(x * u, y * u, x * u, (y - s) * u);
+      canvas.drawPath(p, fill(lime.withValues(alpha: 0.85)));
     }
   }
 }

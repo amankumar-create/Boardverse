@@ -31,6 +31,12 @@ public class RoomService {
         volatile String status = "WAITING"; // WAITING | PLAYING | FINISHED
         volatile Map<String, Object> state;
         volatile boolean rewarded;
+        /** Host-chosen game options from CREATE_ROOM (e.g. Punchline rounds). */
+        volatile Map<String, Object> options = Map.of();
+        /** Pending phase-deadline timer (simultaneous-phase games). */
+        ScheduledFuture<?> phaseTimer;
+        /** Bot seats with an action already scheduled (avoid duplicates). */
+        final Set<String> botScheduled = ConcurrentHashMap.newKeySet();
 
         Room(String code, String gameId, String hostId, int capacity) {
             this.code = code;
@@ -72,10 +78,16 @@ public class RoomService {
      *                 still start early once minPlayers are seated).
      */
     public synchronized Room createRoom(User host, String gameId, boolean vsBot, int roomSize) {
+        return createRoom(host, gameId, vsBot, roomSize, Map.of());
+    }
+
+    public synchronized Room createRoom(User host, String gameId, boolean vsBot, int roomSize,
+                                        Map<String, Object> options) {
         GamePlugin plugin = registry.require(gameId);
         int capacity = Math.max(plugin.minPlayers(),
                 Math.min(plugin.maxPlayers(), roomSize <= 0 ? plugin.minPlayers() : roomSize));
         Room room = new Room(newCode(), gameId, String.valueOf(host.getId()), capacity);
+        room.options = options == null ? Map.of() : options;
         room.seats.add(new Seat(String.valueOf(host.getId()), host.getDisplayName(), false, host.getAvatarColor()));
         if (vsBot) {
             int bots = capacity - 1;
@@ -93,7 +105,16 @@ public class RoomService {
     public synchronized Room joinRoom(User user, String code) {
         Room room = requireRoom(code);
         String uid = String.valueOf(user.getId());
-        if (room.seats.stream().anyMatch(s -> s.id().equals(uid))) return room; // rejoin
+        if (room.seats.stream().anyMatch(s -> s.id().equals(uid))) {
+            if ("PLAYING".equals(room.status) && room.state != null) {
+                synchronized (room) {
+                    if (registry.require(room.gameId).onPlayerRejoined(room.state, uid)) {
+                        afterMove(room);
+                    }
+                }
+            }
+            return room; // rejoin
+        }
         if (!"WAITING".equals(room.status)) {
             throw new IllegalArgumentException("Game already started");
         }
@@ -123,11 +144,10 @@ public class RoomService {
                     "Need at least " + plugin.minPlayers() + " players to start");
         }
         List<String> playerIds = room.seats.stream().map(Seat::id).toList();
-        room.state = plugin.initialState(playerIds);
+        room.state = plugin.initialState(playerIds, room.options);
         room.status = "PLAYING";
         room.rewarded = false;
-        broadcastRoom(room);
-        maybeBotTurn(room);
+        afterMove(room);
     }
 
     public synchronized void leaveRoom(User user, String code) {
@@ -143,7 +163,16 @@ public class RoomService {
             }
             broadcastLobby();
         }
-        // Mid-game leave: seat stays so the match can finish / player can rejoin.
+        // Mid-game leave: seat stays so the match can finish / player can
+        // rejoin; the plugin may mark them inactive so phases don't wait.
+        if ("PLAYING".equals(room.status) && room.state != null
+                && room.seats.stream().anyMatch(s -> s.id().equals(uid))) {
+            synchronized (room) {
+                if (registry.require(room.gameId).onPlayerLeft(room.state, uid)) {
+                    afterMove(room);
+                }
+            }
+        }
     }
 
     // ---------- gameplay ----------
@@ -172,30 +201,69 @@ public class RoomService {
         // was pure payload on a free-tier CPU. Create/join/start/leave
         // already broadcast it.
         if (finishedNow) broadcastLobby();
+        schedulePhaseTimer(room);
         maybeBotTurn(room);
+    }
+
+    /**
+     * Simultaneous-phase games publish phaseDeadline (epoch ms) + phaseSeq
+     * in state. One timer per room on the shared executor; rescheduled after
+     * every move, keyed on phaseSeq so a timer for an already-advanced
+     * phase (everyone acted early) fires as a no-op. No thread per room.
+     */
+    private void schedulePhaseTimer(Room room) {
+        if (room.phaseTimer != null) {
+            room.phaseTimer.cancel(false);
+            room.phaseTimer = null;
+        }
+        if (!"PLAYING".equals(room.status) || room.state == null) return;
+        if (!(room.state.get("phaseDeadline") instanceof Number deadline)) return;
+        Object seq = room.state.get("phaseSeq");
+        long delay = Math.max(0, deadline.longValue() - System.currentTimeMillis());
+        room.phaseTimer = botExecutor.schedule(() -> {
+            synchronized (room) {
+                if (!"PLAYING".equals(room.status) || room.state == null) return;
+                if (!Objects.equals(seq, room.state.get("phaseSeq"))) return;
+                if (registry.require(room.gameId).onPhaseTimeout(room.state)) {
+                    afterMove(room);
+                }
+            }
+        }, delay, TimeUnit.MILLISECONDS);
     }
 
     private void maybeBotTurn(Room room) {
         if (!"PLAYING".equals(room.status) || room.state == null) return;
-        String current = StateUtil.currentPlayer(room.state);
-        Seat seat = room.seats.stream().filter(s -> s.id().equals(current)).findFirst().orElse(null);
-        if (seat == null || !seat.bot()) return;
-        botExecutor.schedule(() -> {
-            synchronized (room) {
-                if (!"PLAYING".equals(room.status)) return;
-                if (!StateUtil.currentPlayer(room.state).equals(seat.id())) return;
-                GamePlugin plugin = registry.require(room.gameId);
-                try {
-                    Map<String, Object> move = plugin.botMove(room.state, seat.id());
-                    plugin.applyMove(room.state, seat.id(), move);
-                } catch (RuntimeException e) {
-                    // A bot bug must not wedge the room: pass the turn.
-                    StateUtil.advanceTurn(room.state);
-                    room.state.put("lastEvent", "Bot skipped a turn");
+        GamePlugin plugin = registry.require(room.gameId);
+        for (String actorId : plugin.pendingActors(room.state)) {
+            Seat seat = room.seats.stream().filter(s -> s.id().equals(actorId))
+                    .findFirst().orElse(null);
+            if (seat == null || !seat.bot()) continue;
+            if (!room.botScheduled.add(seat.id())) continue;
+            long delay = Math.max(0, plugin.botDelayMillis(room.state, seat.id()));
+            botExecutor.schedule(() -> {
+                synchronized (room) {
+                    room.botScheduled.remove(seat.id());
+                    if (!"PLAYING".equals(room.status) || room.state == null) return;
+                    // Phase may have advanced while waiting (timer/early
+                    // completion); only act if still a pending actor.
+                    if (!plugin.pendingActors(room.state).contains(seat.id())) return;
+                    try {
+                        Map<String, Object> move = plugin.botMove(room.state, seat.id());
+                        plugin.applyMove(room.state, seat.id(), move);
+                    } catch (RuntimeException e) {
+                        // A bot bug must not wedge the room. Turn-based games
+                        // pass the turn; simultaneous games rely on the phase
+                        // deadline to move on without this bot.
+                        if (plugin.pendingActors(room.state).size() <= 1
+                                && StateUtil.currentPlayer(room.state).equals(seat.id())) {
+                            StateUtil.advanceTurn(room.state);
+                        }
+                        room.state.put("lastEvent", "Bot skipped a turn");
+                    }
+                    afterMove(room);
                 }
-                afterMove(room);
-            }
-        }, 350, TimeUnit.MILLISECONDS);
+            }, delay, TimeUnit.MILLISECONDS);
+        }
     }
 
     private void rewardOnce(Room room) {
@@ -203,9 +271,14 @@ public class RoomService {
         room.rewarded = true;
         GamePlugin plugin = registry.require(room.gameId);
         List<String> humans = room.seats.stream().filter(s -> !s.bot()).map(Seat::id).toList();
-        Object winner = room.state.get("winner");
+        List<String> winnerIds = new ArrayList<>();
+        if (room.state.get("winners") instanceof List<?> ws) {
+            for (Object w : ws) winnerIds.add(String.valueOf(w));
+        } else if (room.state.get("winner") != null) {
+            winnerIds.add(room.state.get("winner").toString());
+        }
         Map<String, Object> post = social.recordMatchResult(
-                plugin.name(), humans, winner == null ? null : winner.toString());
+                plugin.name(), humans, winnerIds);
         if (post != null) {
             presence.broadcast(Map.of("type", "FEED_POST", "post", post));
         }
@@ -213,6 +286,11 @@ public class RoomService {
 
     // ---------- views / broadcast ----------
     public Map<String, Object> roomView(Room room) {
+        return roomView(room, null);
+    }
+
+    /** Room as one viewer sees it (hidden-info games differ per viewer). */
+    public Map<String, Object> roomView(Room room, String viewerId) {
         GamePlugin plugin = registry.require(room.gameId);
         Map<String, Object> view = new LinkedHashMap<>();
         view.put("code", room.code);
@@ -226,21 +304,8 @@ public class RoomService {
                 "id", s.id(), "displayName", s.displayName(), "bot", s.bot(),
                 "avatarColor", s.avatarColor(),
                 "online", s.bot() || presence.isOnline(s.id()))).toList());
-        view.put("state", publicState(room.state));
+        view.put("state", registry.require(room.gameId).publicState(room.state, viewerId));
         return view;
-    }
-
-    /**
-     * State as clients may see it: a shallow copy without server-only keys
-     * (keys starting with "_" plus chess positionHistory, which grows every
-     * move and is only needed server-side for threefold repetition).
-     * room.state itself is never mutated here.
-     */
-    private Map<String, Object> publicState(Map<String, Object> state) {
-        if (state == null) return null;
-        Map<String, Object> copy = new LinkedHashMap<>(state);
-        copy.keySet().removeIf(k -> k.startsWith("_") || k.equals("positionHistory"));
-        return copy;
     }
 
     public List<Map<String, Object>> openRooms() {
@@ -255,9 +320,11 @@ public class RoomService {
     }
 
     public void broadcastRoom(Room room) {
-        Map<String, Object> msg = Map.of("type", "ROOM_UPDATE", "room", roomView(room));
         for (Seat seat : room.seats) {
-            if (!seat.bot()) presence.sendToUser(seat.id(), msg);
+            if (!seat.bot()) {
+                presence.sendToUser(seat.id(), Map.of(
+                        "type", "ROOM_UPDATE", "room", roomView(room, seat.id())));
+            }
         }
     }
 

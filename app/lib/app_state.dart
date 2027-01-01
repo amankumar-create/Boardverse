@@ -309,7 +309,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void createRoom(String gameId, {required bool vsBot, int roomSize = 0}) {
+  void createRoom(String gameId,
+      {required bool vsBot, int roomSize = 0, int rounds = 0}) {
     chat.clear();
     _pendingChat.clear();
     _enteringRoom = true;
@@ -318,6 +319,7 @@ class AppState extends ChangeNotifier {
       'gameId': gameId,
       'vsBot': vsBot,
       'roomSize': roomSize,
+      if (rounds > 0) 'rounds': rounds,
     };
     if (!wsConnected || !_send(action)) _pendingRoomAction = action;
   }

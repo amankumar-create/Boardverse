@@ -90,15 +90,22 @@ public class GameWebSocketHandler extends TextWebSocketHandler {
             switch (type) {
                 case "PING" -> presence.send(session, Map.of("type", "PONG"));
                 case "CREATE_ROOM" -> {
+                    Map<String, Object> options = new LinkedHashMap<>();
+                    if (msg.get("rounds") instanceof Number r) {
+                        options.put("rounds", r.intValue());
+                    }
                     var room = rooms.createRoom(user,
                             String.valueOf(msg.get("gameId")),
                             Boolean.TRUE.equals(msg.get("vsBot")),
-                            msg.get("roomSize") instanceof Number n ? n.intValue() : 0);
-                    presence.send(session, Map.of("type", "ROOM_UPDATE", "room", rooms.roomView(room)));
+                            msg.get("roomSize") instanceof Number n ? n.intValue() : 0,
+                            options);
+                    presence.send(session, Map.of("type", "ROOM_UPDATE",
+                            "room", rooms.roomView(room, uid)));
                 }
                 case "JOIN_ROOM" -> {
                     var room = rooms.joinRoom(user, String.valueOf(msg.get("code")));
-                    presence.send(session, Map.of("type", "ROOM_UPDATE", "room", rooms.roomView(room)));
+                    presence.send(session, Map.of("type", "ROOM_UPDATE",
+                            "room", rooms.roomView(room, uid)));
                 }
                 case "START_GAME" -> rooms.startRoom(user, String.valueOf(msg.get("code")));
                 case "MOVE" -> {

@@ -4,6 +4,7 @@ import '../models.dart';
 import '../theme.dart';
 import 'chess_renderer.dart';
 import 'ludo_renderer.dart';
+import 'punchline_renderer.dart';
 
 /// Board renderer registry — the Dart mirror of the backend GamePlugin SPI.
 ///
@@ -26,6 +27,7 @@ final Map<String, GameRenderer> gameRenderers = {
   'ludo': ludoRenderer,
   'tic-tac-toe': ticTacToeRenderer,
   'chess': chessRenderer,
+  'punchline': punchlineRenderer,
 };
 
 Widget unknownGameRenderer(BuildContext context, Room room, String myUserId,

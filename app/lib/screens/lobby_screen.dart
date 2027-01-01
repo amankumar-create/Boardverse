@@ -32,14 +32,16 @@ class _LobbyScreenState extends State<LobbyScreen> {
       ),
       builder: (_) => _GameSheet(
         game: game,
-        onPlayAi: (roomSize) {
+        onPlayAi: (roomSize, rounds) {
           Navigator.of(context).pop();
-          state.createRoom(game.id, vsBot: true, roomSize: roomSize);
+          state.createRoom(game.id,
+              vsBot: true, roomSize: roomSize, rounds: rounds);
           widget.onEnterRoom();
         },
-        onCreateRoom: (roomSize) {
+        onCreateRoom: (roomSize, rounds) {
           Navigator.of(context).pop();
-          state.createRoom(game.id, vsBot: false, roomSize: roomSize);
+          state.createRoom(game.id,
+              vsBot: false, roomSize: roomSize, rounds: rounds);
           widget.onEnterRoom();
         },
       ),
@@ -162,8 +164,8 @@ class _LobbyScreenState extends State<LobbyScreen> {
 /// remaining seats) or Create room (share the code with friends).
 class _GameSheet extends StatefulWidget {
   final GameInfo game;
-  final ValueChanged<int> onPlayAi;
-  final ValueChanged<int> onCreateRoom;
+  final void Function(int roomSize, int rounds) onPlayAi;
+  final void Function(int roomSize, int rounds) onCreateRoom;
   const _GameSheet({
     required this.game,
     required this.onPlayAi,
@@ -176,6 +178,7 @@ class _GameSheet extends StatefulWidget {
 
 class _GameSheetState extends State<_GameSheet> {
   late int roomSize = widget.game.minPlayers;
+  int rounds = 5;
 
   @override
   Widget build(BuildContext context) {
@@ -236,9 +239,30 @@ class _GameSheetState extends State<_GameSheet> {
                 ],
               ],
             ),
+            if (game.id == 'punchline') ...[
+              const SizedBox(height: 18),
+              const Text('Rounds',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  for (final n in [3, 5, 7]) ...[
+                    Expanded(
+                      child: _SizeOption(
+                        label: '$n',
+                        sublabel: n == 5 ? 'classic' : '$n rounds',
+                        selected: rounds == n,
+                        onTap: () => setState(() => rounds = n),
+                      ),
+                    ),
+                    if (n != 7) const SizedBox(width: 10),
+                  ],
+                ],
+              ),
+            ],
             const SizedBox(height: 18),
             FilledButton.icon(
-              onPressed: () => widget.onPlayAi(roomSize),
+              onPressed: () => widget.onPlayAi(roomSize, rounds),
               icon: const Text('🤖'),
               label: Text(roomSize > 2
                   ? 'Play with AI (you + ${roomSize - 1} bots)'
@@ -248,7 +272,7 @@ class _GameSheetState extends State<_GameSheet> {
             ),
             const SizedBox(height: 10),
             OutlinedButton.icon(
-              onPressed: () => widget.onCreateRoom(roomSize),
+              onPressed: () => widget.onCreateRoom(roomSize, rounds),
               icon: const Text('👥'),
               label: const Text('Create room & share code'),
               style: OutlinedButton.styleFrom(

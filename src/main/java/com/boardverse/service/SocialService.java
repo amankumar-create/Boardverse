@@ -215,27 +215,37 @@ public class SocialService {
     @Transactional
     public Map<String, Object> recordMatchResult(String gameName, List<String> humanPlayerIds,
                                                  String winnerId) {
+        return recordMatchResult(gameName, humanPlayerIds,
+                winnerId == null ? List.of() : List.of(winnerId));
+    }
+
+    /** Joint-winner variant: every winner gets the win + 100 pts. */
+    @Transactional
+    public Map<String, Object> recordMatchResult(String gameName, List<String> humanPlayerIds,
+                                                 List<String> winnerIds) {
         User poster = null;
-        String winnerName = null;
+        List<String> winnerNames = new ArrayList<>();
         for (String pid : humanPlayerIds) {
             User u = users.findById(Long.parseLong(pid)).orElse(null);
             if (u == null) continue;
-            boolean won = pid.equals(winnerId);
+            boolean won = winnerIds.contains(pid);
             u.recordMatch(won, won ? 100 : 10);
             users.save(u);
             if (won) {
-                poster = u;
-                winnerName = u.getDisplayName();
+                if (poster == null) poster = u;
+                winnerNames.add(u.getDisplayName());
             } else if (poster == null) {
                 poster = u;
             }
         }
         if (poster == null) return null;
-        String text = winnerId == null
+        String text = winnerIds.isEmpty()
                 ? "🤝 Drew a game of " + gameName + " on BoardVerse!"
-                : winnerName == null
+                : winnerNames.isEmpty()
                         ? "🤖 The Bot won a game of " + gameName + " on BoardVerse. Rematch?"
-                        : "🏆 " + winnerName + " won a game of " + gameName + " on BoardVerse! (+100 pts)";
+                        : "🏆 " + String.join(" & ", winnerNames)
+                                + (winnerNames.size() > 1 ? " jointly won" : " won")
+                                + " a game of " + gameName + " on BoardVerse! (+100 pts)";
         return createPost(poster, text, "match-result");
     }
 }
