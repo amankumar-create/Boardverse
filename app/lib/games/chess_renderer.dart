@@ -240,6 +240,25 @@ class _ChessBoardState extends State<_ChessBoard>
   Widget _pieceGlyph(String piece,
       {double opacity = 1, double scale = 1, double fontSize = 40}) {
     final isWhite = piece == piece.toUpperCase();
+    // Pawns are drawn as vectors, never the ♟/♙ glyph: on iOS that code
+    // point resolves to a grey colour-emoji pawn for BOTH sides, ignoring
+    // text colour and U+FE0E (back-rank glyphs render as text fine).
+    if (piece.toLowerCase() == 'p') {
+      return Opacity(
+        opacity: opacity,
+        child: Transform.scale(
+          scale: scale,
+          child: CustomPaint(
+            key: Key(isWhite ? 'chess-pawn-white' : 'chess-pawn-black'),
+            size: Size(fontSize * 0.58, fontSize * 0.78),
+            painter: ChessPawnPainter(
+              fill: isWhite ? _whiteFill : _blackFill,
+              outline: isWhite ? _whiteOutline : _blackOutline,
+            ),
+          ),
+        ),
+      );
+    }
     final glyph = '${_glyphs[piece.toLowerCase()]}'
         '\uFE0E';
     final strokeWidth = (fontSize * 0.09).clamp(1.2, 4.0);
@@ -568,4 +587,69 @@ class _ChessBoardState extends State<_ChessBoard>
       ],
     );
   }
+}
+
+/// Vector pawn: circle head, collar, tapered stem and base, filled with the
+/// side's colour and outlined in the contrasting colour — matching the
+/// cream/black-outline vs black/cream-outline glyph pieces. Drawn in code
+/// because the ♟ glyph renders as a grey colour emoji on iOS for both sides.
+class ChessPawnPainter extends CustomPainter {
+  final Color fill;
+  final Color outline;
+  const ChessPawnPainter({required this.fill, required this.outline});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = (h * 0.055).clamp(1.0, 3.0);
+
+    Path head() => Path()
+      ..addOval(Rect.fromCircle(
+          center: Offset(w * 0.5, h * 0.24), radius: h * 0.20));
+    Path collar() => Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        Rect.fromLTRB(w * 0.20, h * 0.44, w * 0.80, h * 0.56),
+        Radius.circular(h * 0.05),
+      ));
+    Path stem() => Path()
+      ..moveTo(w * 0.34, h * 0.56)
+      ..lineTo(w * 0.66, h * 0.56)
+      ..quadraticBezierTo(w * 0.72, h * 0.72, w * 0.80, h * 0.82)
+      ..lineTo(w * 0.20, h * 0.82)
+      ..quadraticBezierTo(w * 0.28, h * 0.72, w * 0.34, h * 0.56)
+      ..close();
+    Path base() => Path()
+      ..addRRect(RRect.fromRectAndRadius(
+        Rect.fromLTRB(w * 0.10, h * 0.82, w * 0.90, h * 0.97),
+        Radius.circular(h * 0.06),
+      ));
+
+    final parts = [stem(), base(), collar(), head()];
+    // Soft drop shadow, then fill, then outline on top so internal joins
+    // (collar/stem) read as the classic pawn's detail lines.
+    canvas.save();
+    canvas.translate(0, h * 0.03);
+    final shadowPaint = Paint()..color = const Color(0x66000000);
+    for (final p in parts) {
+      canvas.drawPath(p, shadowPaint);
+    }
+    canvas.restore();
+    final fillPaint = Paint()..color = fill;
+    for (final p in parts) {
+      canvas.drawPath(p, fillPaint);
+    }
+    final outlinePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeJoin = StrokeJoin.round
+      ..color = outline;
+    for (final p in parts) {
+      canvas.drawPath(p, outlinePaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(ChessPawnPainter old) =>
+      old.fill != fill || old.outline != outline;
 }
