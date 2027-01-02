@@ -4,6 +4,7 @@ import 'package:boardverse_app/games/game_tiles.dart';
 import 'package:boardverse_app/games/optimistic.dart';
 import 'package:boardverse_app/models.dart';
 import 'package:boardverse_app/theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,6 +103,20 @@ Offset boardPoint(WidgetTester tester, double x, double y) {
   return rect.topLeft + Offset(inset + x * cell, inset + y * cell);
 }
 
+/// The board painter (private type; public fields via dynamic) so
+/// tests can assert selection/hover state exactly as painted.
+dynamic dotsPainter(WidgetTester tester) => tester
+    .widget<CustomPaint>(find.descendant(
+        of: find.byKey(const Key('dots-board')),
+        matching: find.byType(CustomPaint)))
+    .painter;
+
+void usePhoneSize(WidgetTester tester) {
+  tester.view.physicalSize = const Size(390, 844);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+}
+
 void main() {
   group('optimistic dots and boxes', () {
     test('claiming an edge passes the turn and pre-bumps seq', () {
@@ -197,46 +212,314 @@ void main() {
   });
 
   group('dots renderer', () {
-    test('nearest edge: zones, claimed edges skipped, far tap rejected', () {
+    test('two-dot helpers: edge between, neighbours, dot and midpoint hit', () {
       const size = Size.square(354);
       final inset = size.width * 0.065;
       final cell = (size.width - 2 * inset) / 4;
       Offset at(double x, double y) =>
           Offset(inset + x * cell, inset + y * cell);
       final edges = List.filled(40, -1);
-      // Near the top side of box 0, well inside the box: top edge.
-      expect(dotsNearestEdge(at(0.5, 0.22), size, edges), h(0, 0));
-      // Near the left side: left edge. Centre still resolves.
-      expect(dotsNearestEdge(at(0.18, 0.5), size, edges), v(0, 0));
-      expect(dotsNearestEdge(at(0.5, 0.5), size, edges), isNotNull);
-      // Claimed top edge is skipped for the next-nearest open edge.
+      // Dot ids are row * 5 + col: (0,0)=0, (1,0)=1, (0,1)=5, (2,2)=12.
+      expect(dotsEdgeBetween(0, 1, edges), h(0, 0));
+      expect(dotsEdgeBetween(1, 0, edges), h(0, 0), reason: 'either order');
+      expect(dotsEdgeBetween(0, 5, edges), v(0, 0));
+      expect(dotsEdgeBetween(0, 12, edges), isNull, reason: 'not adjacent');
+      expect(dotsEdgeBetween(0, 6, edges), isNull, reason: 'diagonal');
+      expect(dotsEdgeBetween(0, 0, edges), isNull, reason: 'same dot');
+      expect(dotsValidNeighbours(0, edges), {1, 5});
+      expect(dotsValidNeighbours(12, edges), {7, 11, 13, 17});
       edges[h(0, 0)] = 0;
-      expect(dotsNearestEdge(at(0.5, 0.1), size, edges), isNot(h(0, 0)));
-      // Far outside the grid: nothing.
-      expect(dotsNearestEdge(const Offset(-120, -120), size, edges), isNull);
+      expect(dotsEdgeBetween(0, 1, edges), isNull, reason: 'already claimed');
+      expect(dotsValidNeighbours(0, edges), {5},
+          reason: 'claimed edge is not a glowing target');
+
+      // Dot taps: nearest dot within ~0.44 cell wins; a midpoint or
+      // box centre is NOT a dot tap.
+      expect(dotsDotAt(at(0, 0), size), 0);
+      expect(dotsDotAt(at(0.3, 0.25), size), 0, reason: 'fat-finger near dot');
+      expect(dotsDotAt(at(0.5, 0), size), isNull, reason: 'midpoint, not dot');
+      expect(dotsDotAt(at(0.5, 0.5), size), isNull, reason: 'box centre');
+      expect(dotsDotAt(const Offset(-120, -120), size), isNull);
+
+      // Midpoint shortcut: tight — on the line, middle fifth only.
+      final open = List.filled(40, -1);
+      expect(dotsMidpointEdge(at(0.5, 0), size, open), h(0, 0));
+      expect(dotsMidpointEdge(at(1, 0.5), size, open), v(0, 1));
+      expect(dotsMidpointEdge(at(0.5, 0.1), size, open), h(0, 0),
+          reason: 'just off the line still counts');
+      expect(dotsMidpointEdge(at(0.5, 0.22), size, open), isNull,
+          reason: 'inside the box near the top side: the old bug');
+      expect(dotsMidpointEdge(at(0.2, 0), size, open), isNull,
+          reason: 'on the line but near a dot: that is a dot tap');
+      expect(dotsMidpointEdge(at(0.5, 0.5), size, open), isNull);
+      open[h(0, 0)] = 1;
+      expect(dotsMidpointEdge(at(0.5, 0), size, open), isNull,
+          reason: 'claimed edge midpoint does nothing');
     });
 
-    testWidgets('tap anywhere in an edge zone claims that edge',
+    testWidgets('tap dot A then neighbouring dot B draws exactly AB',
         (tester) async {
-      tester.view.physicalSize = const Size(390, 844);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      Map<String, dynamic>? sent;
-      await tester
-          .pumpWidget(app(dotsRoom(dotsState()), onMove: (m) => sent = m));
+      usePhoneSize(tester);
+      final sent = <Map<String, dynamic>>[];
+      await tester.pumpWidget(app(dotsRoom(dotsState()), onMove: sent.add));
       await tester.pump();
-      expect(find.text('Your move'), findsOneWidget);
+      expect(find.text('Your move — tap a dot'), findsOneWidget);
 
-      // Inside box 0 near its top side (not on the line itself).
+      // First tap only selects: nothing sent, neighbours glow.
+      await tester.tapAt(boardPoint(tester, 0, 0));
+      await tester.pump();
+      expect(sent, isEmpty, reason: 'a dot tap never draws by itself');
+      expect(find.text('Tap a glowing dot ✨'), findsOneWidget);
+      expect(dotsPainter(tester).selectedDot, 0);
+      expect(dotsPainter(tester).neighbourDots, {1, 5});
+
+      // Second tap on the neighbour draws exactly that edge.
+      await tester.tapAt(boardPoint(tester, 1, 0));
+      await tester.pump();
+      expect(sent, [
+        {'edge': h(0, 0)}
+      ]);
+      expect(dotsPainter(tester).selectedDot, isNull,
+          reason: 'selection clears after drawing');
+
+      // Vertical pair, chosen in reverse order, draws its exact edge.
+      await tester.tapAt(boardPoint(tester, 1, 2));
+      await tester.pump();
+      await tester.tapAt(boardPoint(tester, 1, 1));
+      await tester.pump();
+      expect(sent.last, {'edge': v(1, 1)});
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tap A then non-adjacent dot draws nothing and reselects',
+        (tester) async {
+      usePhoneSize(tester);
+      final sent = <Map<String, dynamic>>[];
+      await tester.pumpWidget(app(dotsRoom(dotsState()), onMove: sent.add));
+      await tester.pump();
+
+      await tester.tapAt(boardPoint(tester, 0, 0));
+      await tester.pump();
+      await tester.tapAt(boardPoint(tester, 2, 2));
+      await tester.pump();
+      expect(sent, isEmpty, reason: 'non-adjacent dots draw nothing');
+      expect(dotsPainter(tester).selectedDot, 12,
+          reason: 'the new dot is reselected instead');
+      expect(dotsPainter(tester).neighbourDots, {7, 11, 13, 17});
+
+      // The reselection is live: its neighbour draws that exact edge.
+      await tester.tapAt(boardPoint(tester, 2, 3));
+      await tester.pump();
+      expect(sent, [
+        {'edge': v(2, 2)}
+      ]);
+    });
+
+    testWidgets('adjacent dot across a claimed edge draws nothing',
+        (tester) async {
+      usePhoneSize(tester);
+      final sent = <Map<String, dynamic>>[];
+      final edges = List.filled(40, -1)..[h(0, 0)] = 1;
+      await tester
+          .pumpWidget(app(dotsRoom(dotsState(edges: edges)), onMove: sent.add));
+      await tester.pump();
+
+      await tester.tapAt(boardPoint(tester, 0, 0));
+      await tester.pump();
+      expect(dotsPainter(tester).neighbourDots, {5},
+          reason: 'only the unclaimed side glows');
+      await tester.tapAt(boardPoint(tester, 1, 0));
+      await tester.pump();
+      expect(sent, isEmpty);
+      expect(dotsPainter(tester).selectedDot, 1, reason: 'reselected');
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('tap A then A again cancels; tap elsewhere cancels',
+        (tester) async {
+      usePhoneSize(tester);
+      final sent = <Map<String, dynamic>>[];
+      await tester.pumpWidget(app(dotsRoom(dotsState()), onMove: sent.add));
+      await tester.pump();
+
+      await tester.tapAt(boardPoint(tester, 0, 0));
+      await tester.pump();
+      await tester.tapAt(boardPoint(tester, 0, 0));
+      await tester.pump();
+      expect(sent, isEmpty);
+      expect(dotsPainter(tester).selectedDot, isNull);
+      expect(find.text('Your move — tap a dot'), findsOneWidget);
+      // Proof it cancelled: tapping the old neighbour now only
+      // selects it instead of drawing.
+      await tester.tapAt(boardPoint(tester, 1, 0));
+      await tester.pump();
+      expect(sent, isEmpty);
+      expect(dotsPainter(tester).selectedDot, 1);
+
+      // Tap inside a box (the old random-line zone): cancel, no draw.
+      await tester.tapAt(boardPoint(tester, 0.5, 0.5));
+      await tester.pump();
+      expect(sent, isEmpty);
+      expect(dotsPainter(tester).selectedDot, isNull);
+
+      // With no selection, box-interior taps still draw nothing.
       await tester.tapAt(boardPoint(tester, 0.5, 0.22));
       await tester.pump();
-      expect(sent, {'edge': h(0, 0)});
-
-      // Inside box 0 near its left side.
       await tester.tapAt(boardPoint(tester, 0.18, 0.5));
       await tester.pump();
-      expect(sent, {'edge': v(0, 0)});
-      expect(tester.takeException(), isNull);
+      expect(sent, isEmpty, reason: 'no nearest-edge guessing, ever');
+      expect(dotsPainter(tester).selectedDot, isNull);
+    });
+
+    testWidgets('midpoint shortcut draws that edge, tightly', (tester) async {
+      usePhoneSize(tester);
+      final sent = <Map<String, dynamic>>[];
+      await tester.pumpWidget(app(dotsRoom(dotsState()), onMove: sent.add));
+      await tester.pump();
+
+      await tester.tapAt(boardPoint(tester, 0.5, 0));
+      await tester.pump();
+      expect(sent, [
+        {'edge': h(0, 0)}
+      ]);
+      await tester.tapAt(boardPoint(tester, 1, 0.5));
+      await tester.pump();
+      expect(sent.last, {'edge': v(0, 1)});
+
+      // Off the line / near a dot: no shortcut. Near-dot selects.
+      await tester.tapAt(boardPoint(tester, 0.5, 0.22));
+      await tester.pump();
+      expect(sent.length, 2);
+      await tester.tapAt(boardPoint(tester, 0.2, 0));
+      await tester.pump();
+      expect(sent.length, 2, reason: 'dot tap never triggers shortcut');
+      expect(dotsPainter(tester).selectedDot, 0);
+
+      // Midpoint of an edge touching the selection draws it…
+      await tester.tapAt(boardPoint(tester, 0, 0.5));
+      await tester.pump();
+      expect(sent.last, {'edge': v(0, 0)});
+      expect(dotsPainter(tester).selectedDot, isNull);
+
+      // …but a far midpoint while selecting just cancels.
+      await tester.tapAt(boardPoint(tester, 0, 2));
+      await tester.pump();
+      expect(dotsPainter(tester).selectedDot, 10);
+      await tester.tapAt(boardPoint(tester, 2.5, 0));
+      await tester.pump();
+      expect(sent.length, 3, reason: 'no surprise line while choosing');
+      expect(dotsPainter(tester).selectedDot, isNull);
+    });
+
+    testWidgets('selection highlights neighbours (semantics + painter)',
+        (tester) async {
+      usePhoneSize(tester);
+      final semantics = tester.ensureSemantics();
+      await tester.pumpWidget(app(dotsRoom(dotsState())));
+      await tester.pump();
+      await tester.tapAt(boardPoint(tester, 2, 1));
+      await tester.pump(); // first pulse tick establishes its epoch
+      await tester.pump(const Duration(milliseconds: 350)); // mid-pulse
+      expect(dotsPainter(tester).selectedDot, 7);
+      expect(dotsPainter(tester).neighbourDots, {2, 6, 8, 12});
+      expect(dotsPainter(tester).pulse, greaterThan(0));
+      expect(find.bySemanticsLabel(RegExp('Dot selected')), findsOneWidget);
+      expect(find.text('Tap a glowing dot ✨'), findsOneWidget);
+      semantics.dispose();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('not my turn: dot, neighbour and midpoint taps do nothing',
+        (tester) async {
+      usePhoneSize(tester);
+      final sent = <Map<String, dynamic>>[];
+      await tester
+          .pumpWidget(app(dotsRoom(dotsState(turn: 1)), onMove: sent.add));
+      await tester.pump();
+      await tester.tapAt(boardPoint(tester, 0, 0));
+      await tester.pump();
+      await tester.tapAt(boardPoint(tester, 1, 0));
+      await tester.pump();
+      await tester.tapAt(boardPoint(tester, 0.5, 0));
+      await tester.pump();
+      expect(sent, isEmpty);
+      expect(dotsPainter(tester).selectedDot, isNull);
+      expect(find.text('Tap a glowing dot ✨'), findsNothing);
+    });
+
+    testWidgets('selection clears on turn change, move and rollback',
+        (tester) async {
+      usePhoneSize(tester);
+      final sent = <Map<String, dynamic>>[];
+      Future<void> selectCorner() async {
+        await tester.tapAt(boardPoint(tester, 0, 0));
+        await tester.pump();
+        expect(dotsPainter(tester).selectedDot, 0);
+      }
+
+      await tester.pumpWidget(app(dotsRoom(dotsState()), onMove: sent.add));
+      await tester.pump();
+      await selectCorner();
+      // Turn passes without a moveSeq bump.
+      await tester
+          .pumpWidget(app(dotsRoom(dotsState(turn: 1)), onMove: sent.add));
+      await tester.pump();
+      expect(dotsPainter(tester).selectedDot, isNull);
+      // Turn comes back: no zombie selection.
+      await tester.pumpWidget(app(dotsRoom(dotsState()), onMove: sent.add));
+      await tester.pump();
+      expect(dotsPainter(tester).selectedDot, isNull);
+
+      // A move lands and the turn stays mine (extra turn): cleared.
+      await selectCorner();
+      final afterEdges = List.filled(40, -1)..[h(3, 3)] = 1;
+      await tester.pumpWidget(app(
+          dotsRoom(dotsState(edges: afterEdges, moveSeq: 1, lastEdge: h(3, 3))),
+          onMove: sent.add));
+      await tester.pump();
+      expect(dotsPainter(tester).selectedDot, isNull);
+      await tester.pump(const Duration(milliseconds: 400));
+
+      // Optimistic rollback (moveSeq goes backwards): cleared.
+      await selectCorner();
+      await tester.pumpWidget(app(dotsRoom(dotsState()), onMove: sent.add));
+      await tester.pump();
+      expect(dotsPainter(tester).selectedDot, isNull);
+      expect(sent, isEmpty);
+    });
+
+    testWidgets('hover preview reflects selection state', (tester) async {
+      usePhoneSize(tester);
+      await tester.pumpWidget(app(dotsRoom(dotsState())));
+      await tester.pump();
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: boardPoint(tester, 0.5, 0.5));
+      await tester.pump();
+      expect(dotsPainter(tester).hoverEdge, isNull,
+          reason: 'box interior previews nothing');
+      await mouse.moveTo(boardPoint(tester, 0.5, 0));
+      await tester.pump();
+      expect(dotsPainter(tester).hoverEdge, h(0, 0),
+          reason: 'midpoint hover previews the shortcut edge');
+      await mouse.moveTo(boardPoint(tester, 0, 0));
+      await tester.pump();
+      expect(dotsPainter(tester).hoverEdge, isNull);
+      expect(dotsPainter(tester).hoverDot, 0,
+          reason: 'selectable dot rings on hover');
+
+      // With a selection, hovering a glowing neighbour previews
+      // exactly that edge; hovering elsewhere previews nothing.
+      await tester.tapAt(boardPoint(tester, 0, 0));
+      await tester.pump();
+      await mouse.moveTo(boardPoint(tester, 0, 1));
+      await tester.pump();
+      expect(dotsPainter(tester).hoverEdge, v(0, 0));
+      await mouse.moveTo(boardPoint(tester, 2.5, 0));
+      await tester.pump();
+      expect(dotsPainter(tester).hoverEdge, isNull,
+          reason: 'far midpoint does not preview while selecting');
+      await mouse.removePointer();
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('optimistic box claim fills, scores and goes again',
@@ -253,8 +536,11 @@ void main() {
       await tester.pumpWidget(app(dotsRoom(state), onMove: (m) => sent = m));
       await tester.pump();
 
-      // Tap the missing right side of box 0.
-      await tester.tapAt(boardPoint(tester, 0.85, 0.5));
+      // Connect the two dots of box 0's missing right side.
+      await tester.tapAt(boardPoint(tester, 1, 0));
+      await tester.pump();
+      expect(sent, isNull, reason: 'first dot only selects');
+      await tester.tapAt(boardPoint(tester, 1, 1));
       await tester.pump();
       expect(sent, {'edge': v(0, 1)});
 
@@ -380,8 +666,10 @@ void main() {
           final board = tester.getRect(find.byKey(const Key('dots-board')));
           expect(board.bottom, lessThan(844));
           expect(board.right, lessThanOrEqualTo(390));
-          // Generous zones: a box side is far above the 44px guideline.
+          // Generous dot targets: ~0.44-cell radius is far above
+          // the 44px guideline as a diameter.
           expect(board.width / 4, greaterThan(70));
+          expect(board.width / 4 * 0.44 * 2, greaterThan(44));
         }
       }
     });
