@@ -10,7 +10,7 @@ Connect Four (2P) • Tic-Tac-Toe (2P, the plugin example) • Chess (2P, full r
 Punchline (3–8P party game) • Uno (2–4P card game, private hands) •
 Reversi (2P, outflank-and-flip with automatic passes) •
 Dots and Boxes (2–4P, claim edges, complete boxes, move again) •
-Battleship (2P, secret fleets, hunt/target bot) — each vs Bot or with friends in
+Battleship (2P, secret fleets, drag placement, hunt/target bot) — each vs Bot or with friends in
 rooms (join by code). **Social:** accounts, profiles, friends with online presence, feed with
 likes/comments, auto match-result posts, leaderboard, in-room chat.
 
