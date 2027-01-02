@@ -13,7 +13,8 @@ void main() {
           'tic-tac-toe',
           'chess',
           'reversi',
-          'dots-and-boxes'
+          'dots-and-boxes',
+          'battleship'
         ]));
   });
 

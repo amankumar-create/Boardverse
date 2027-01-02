@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../audio/audio_manager.dart';
 import '../models.dart';
 import '../theme.dart';
+import 'battleship_renderer.dart';
 import 'chess_renderer.dart';
 import 'dots_renderer.dart';
 import 'ludo_renderer.dart';
@@ -36,6 +37,7 @@ final Map<String, GameRenderer> gameRenderers = {
   'uno': unoRenderer,
   'reversi': reversiRenderer,
   'dots-and-boxes': dotsAndBoxesRenderer,
+  'battleship': battleshipRenderer,
 };
 
 Widget unknownGameRenderer(BuildContext context, Room room, String myUserId,

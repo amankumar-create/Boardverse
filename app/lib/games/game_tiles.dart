@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../models.dart';
@@ -105,6 +107,7 @@ CustomPainter gameTilePainter(String gameId, {bool light = false}) =>
       'uno' => _UnoTilePainter(light),
       'reversi' => _ReversiTilePainter(light),
       'dots-and-boxes' => _DotsTilePainter(light),
+      'battleship' => _BattleshipTilePainter(light),
       _ => _DiceTilePainter(light),
     };
 
@@ -912,4 +915,165 @@ class _DotsTilePainter extends _TilePainter {
       }
     }
   }
+}
+
+/// Battleship: ocean targeting grid, a steel warship under a red
+/// crosshair, splash rings where the last shell missed and an
+/// explosion star where one hit.
+class _BattleshipTilePainter extends _TilePainter {
+  const _BattleshipTilePainter(super.light);
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    const origin = 7.0, boardSize = 86.0, cell = boardSize / 6;
+    final boardRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(origin * u, origin * u, boardSize * u, boardSize * u),
+        Radius.circular(10 * u));
+    canvas.drawRRect(boardRect.shift(Offset(1.5 * u, 2.5 * u)),
+        fill(Colors.black.withValues(alpha: 0.5)));
+    canvas.save();
+    canvas.clipRRect(boardRect);
+    canvas.drawRect(
+      Rect.fromLTWH(origin * u, origin * u, boardSize * u, boardSize * u),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: light
+              ? const [Color(0xFF7ED6F2), Color(0xFF2FA8D8)]
+              : const [Color(0xFF0B4A75), Color(0xFF062544)],
+        ).createShader(Rect.fromLTWH(
+            origin * u, origin * u, boardSize * u, boardSize * u)),
+    );
+    // Targeting grid + checker shimmer.
+    for (var r = 0; r < 6; r++) {
+      for (var c = 0; c < 6; c++) {
+        if ((r + c).isEven) {
+          canvas.drawRect(
+            Rect.fromLTWH((origin + c * cell) * u, (origin + r * cell) * u,
+                cell * u, cell * u),
+            fill(Colors.white.withValues(alpha: light ? 0.14 : 0.07)),
+          );
+        }
+      }
+    }
+    final grid = stroke(Colors.white.withValues(alpha: 0.30), 0.9 * u);
+    for (var i = 1; i < 6; i++) {
+      canvas.drawLine(Offset((origin + i * cell) * u, origin * u),
+          Offset((origin + i * cell) * u, (origin + boardSize) * u), grid);
+      canvas.drawLine(Offset(origin * u, (origin + i * cell) * u),
+          Offset((origin + boardSize) * u, (origin + i * cell) * u), grid);
+    }
+    // Wave squiggles.
+    final wave = stroke(Colors.white.withValues(alpha: 0.5), 1.8 * u);
+    for (final (wx, wy) in [(16.0, 82.0), (58.0, 86.0), (80.0, 74.0)]) {
+      final path = Path()..moveTo(wx * u, wy * u);
+      for (var i = 0; i < 3; i++) {
+        path.quadraticBezierTo((wx + 3 + i * 6) * u, (wy - 3) * u,
+            (wx + 6 + i * 6) * u, wy * u);
+      }
+      canvas.drawPath(path, wave);
+    }
+    canvas.restore();
+    canvas.drawRRect(
+        boardRect, stroke(ocean.withValues(alpha: 0.7), 1.6 * u));
+
+    // Warship, bow to the right, riding mid-board.
+    final hull = Path()
+      ..moveTo(14 * u, 58 * u)
+      ..lineTo(74 * u, 58 * u)
+      ..quadraticBezierTo(86 * u, 58 * u, 88 * u, 50 * u) // bow point
+      ..lineTo(80 * u, 64 * u)
+      ..quadraticBezierTo(78 * u, 69 * u, 70 * u, 69 * u)
+      ..lineTo(24 * u, 69 * u)
+      ..quadraticBezierTo(16 * u, 69 * u, 14 * u, 58 * u)
+      ..close();
+    canvas.drawPath(hull.shift(Offset(1.2 * u, 2 * u)),
+        fill(Colors.black.withValues(alpha: 0.45)));
+    canvas.drawPath(
+        hull,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: light
+                ? const [Color(0xFF8FA6BC), Color(0xFF54687E)]
+                : const [Color(0xFFB8C7D9), Color(0xFF6E87A3)],
+          ).createShader(Rect.fromLTWH(14 * u, 50 * u, 74 * u, 20 * u)));
+    // Deck stripe + portholes.
+    canvas.drawLine(Offset(16 * u, 60.5 * u), Offset(82 * u, 60.5 * u),
+        stroke(const Color(0xFF33475E), 1.6 * u));
+    for (var i = 0; i < 6; i++) {
+      canvas.drawCircle(Offset((26 + i * 9) * u, 65 * u), 1.7 * u,
+          fill(const Color(0xFF22344A)));
+    }
+    // Bridge tower + mast.
+    canvas.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromLTWH(42 * u, 40 * u, 14 * u, 18 * u),
+            Radius.circular(2.5 * u)),
+        fill(light ? const Color(0xFF54687E) : const Color(0xFF93A9BF)));
+    canvas.drawRect(Rect.fromLTWH(44.5 * u, 43 * u, 9 * u, 3.4 * u),
+        fill(const Color(0xFF22344A)));
+    canvas.drawLine(Offset(49 * u, 40 * u), Offset(49 * u, 29 * u),
+        stroke(light ? const Color(0xFF33475E) : const Color(0xFFD7E3EF), 2 * u));
+    canvas.drawPath(
+        Path()
+          ..moveTo(49 * u, 29 * u)
+          ..lineTo(58 * u, 32 * u)
+          ..lineTo(49 * u, 35 * u)
+          ..close(),
+        fill(danger));
+    // Turrets with barrels (fore + aft).
+    for (final tx in [30.0, 66.0]) {
+      canvas.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH((tx - 6) * u, 51 * u, 12 * u, 7 * u),
+              Radius.circular(3 * u)),
+          fill(light ? const Color(0xFF54687E) : const Color(0xFF93A9BF)));
+      canvas.drawLine(
+          Offset((tx + 4) * u, 53 * u),
+          Offset((tx + 14) * u, 47 * u),
+          stroke(const Color(0xFF33475E), 2.6 * u));
+    }
+
+    // Red crosshair locked on the bow.
+    final target = Offset(78 * u, 30 * u);
+    final cross = stroke(danger, 2.6 * u);
+    canvas.drawCircle(target, 10 * u, cross);
+    for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
+      canvas.drawLine(target + d * 12 * u, target + d * 17 * u, cross);
+    }
+    canvas.drawCircle(target, 2 * u, fill(danger));
+
+    // Explosion star on the stern deck.
+    final boom = Offset(24 * u, 44 * u);
+    Path star(double outer, double inner, double rotation) {
+      final path = Path();
+      for (var k = 0; k < 16; k++) {
+        final angle = rotation + k * 3.14159265 / 8;
+        final r = k.isEven ? outer : inner;
+        final point =
+            boom + Offset(r * u * math.cos(angle), r * u * math.sin(angle));
+        if (k == 0) {
+          path.moveTo(point.dx, point.dy);
+        } else {
+          path.lineTo(point.dx, point.dy);
+        }
+      }
+      return path..close();
+    }
+
+    canvas.drawPath(star(11, 5, 0.2), fill(const Color(0xFFFF7A1A)));
+    canvas.drawPath(star(7, 3.2, 0.55), fill(gold));
+
+    // Splash rings top-left: the miss (clear of the name/badge strip).
+    for (final r in [3.5, 6.5, 9.5]) {
+      canvas.drawOval(
+          Rect.fromCenter(
+              center: Offset(20 * u, 24 * u), width: r * 2 * u, height: r * 1.1 * u),
+          stroke(Colors.white.withValues(alpha: 0.75), 1.8 * u));
+    }
+  }
+
 }

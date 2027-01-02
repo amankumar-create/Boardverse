@@ -31,6 +31,7 @@ Json? applyOptimisticMove(
     'connect-four' => _connectFour(next, move, mySeat),
     'reversi' => _reversi(next, move, mySeat),
     'dots-and-boxes' => _dotsAndBoxes(next, move, mySeat),
+    'battleship' => _battleship(next, move, mySeat),
     'uno' => _uno(next, move, mySeat),
     'punchline' => _punchline(next, move),
     _ => false,
@@ -167,6 +168,102 @@ bool _uno(Json state, Map<String, dynamic> move, int mySeat) {
       state['turn'] = seatAt(1);
     default:
       return false;
+  }
+  state['optimisticTurnSet'] = true;
+  return true;
+}
+
+
+/// Battleship. Placement confirm is deterministic: lock my fleet in
+/// instantly (and if the opponent was already ready, predict the exact
+/// battle start — seat 0 fires first). A shot's outcome is server-side
+/// knowledge (the enemy fleet is secret), so firing renders a pending
+/// marker + whoosh animation instantly and never guesses hit/miss; the
+/// server broadcast reveals the result on the same moveSeq (pre-bumped
+/// here), and an ERROR rolls the marker back. A hit grants no extra
+/// turn, so the next turn is predicted exactly.
+bool _battleship(Json state, Map<String, dynamic> move, int mySeat) {
+  final players = ((state['players'] as List?) ?? []).map((e) => '$e').toList();
+  if (players.length != 2 || mySeat >= 2) return false;
+  switch (move['action']) {
+    case 'place':
+    case 'ready':
+      if (state['phase'] != 'PLACEMENT' || state['myReady'] == true) {
+        return false;
+      }
+      if (move['action'] == 'place') {
+        final placements = move['placements'] as List?;
+        if (placements == null || placements.length != 5) return false;
+        const names = ['Carrier', 'Battleship', 'Cruiser', 'Submarine', 'Destroyer'];
+        const lengths = [5, 4, 3, 3, 2];
+        final used = List.filled(placements.length, false);
+        final fleet = <Map<String, dynamic>>[];
+        for (var i = 0; i < 5; i++) {
+          var found = false;
+          for (var j = 0; j < placements.length; j++) {
+            if (used[j]) continue;
+            final p = Map<String, dynamic>.from(placements[j] as Map);
+            if ((p['length'] as num?)?.toInt() != lengths[i]) continue;
+            used[j] = true;
+            found = true;
+            final row = (p['row'] as num).toInt();
+            final col = (p['col'] as num).toInt();
+            final horizontal = p['horizontal'] == true;
+            fleet.add({
+              'name': names[i],
+              'length': lengths[i],
+              'cells': [
+                for (var k = 0; k < lengths[i]; k++)
+                  (horizontal ? row : row + k) * 10 + (horizontal ? col + k : col)
+              ],
+              'hits': <int>[],
+              'sunk': false,
+            });
+            break;
+          }
+          if (!found) return false;
+        }
+        state['myFleet'] = fleet;
+      }
+      state['myReady'] = true;
+      final ready = ((state['ready'] as List?) ?? [false, false])
+          .map((e) => e == true)
+          .toList();
+      while (ready.length < 2) {
+        ready.add(false);
+      }
+      ready[mySeat] = true;
+      state['ready'] = ready;
+      if (ready.every((r) => r)) {
+        state['phase'] = 'BATTLE';
+        state['turn'] = 0;
+        state['lastEvent'] = '⚔️ Battle stations!';
+      } else {
+        state['lastEvent'] = 'Fleet ready — waiting for opponent…';
+      }
+    case 'fire':
+      if (state['phase'] != 'BATTLE' || state['finished'] == true) return false;
+      final cell = (move['cell'] as num?)?.toInt();
+      if (cell == null || cell < 0 || cell >= 100) return false;
+      final shots = ((state['myShots'] as List?) ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      if (shots.any((s) => (s['cell'] as num?)?.toInt() == cell)) return false;
+      shots.add({'cell': cell, 'result': 'pending'});
+      state['myShots'] = shots;
+      final seq = ((state['moveSeq'] as num?)?.toInt() ?? 0) + 1;
+      state['moveSeq'] = seq;
+      state['lastShot'] = {
+        'seat': mySeat,
+        'cell': cell,
+        'result': 'pending',
+        'sunkCells': <int>[],
+        'sunkName': null,
+        'seq': seq,
+      };
+      state['turn'] = 1 - mySeat; // hit or miss, the turn passes
+    default:
+      return false; // shuffle is edited locally; server shuffle unused here
   }
   state['optimisticTurnSet'] = true;
   return true;

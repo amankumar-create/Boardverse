@@ -17,6 +17,7 @@ const pink = Color(0xFFFF6B9D); // punchline / likes
 const orange = Color(0xFFFF9F43); // alerts / join
 const danger = Color(0xFFFF5D5D);
 const emerald = Color(0xFF2ED573); // reversi felt
+const ocean = Color(0xFF00A8E8); // battleship seas
 
 /// Candy accents in rotation — for confetti, chips, avatar rings.
 const candy = [lime, coral, sky, gold, violet, teal, pink, orange];
@@ -33,6 +34,7 @@ Color gameAccent(String gameId) => switch (gameId) {
       'uno' => danger,
       'reversi' => emerald,
       'dots-and-boxes' => orange,
+      'battleship' => ocean,
       _ => lime,
     };
 

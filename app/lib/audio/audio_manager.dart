@@ -49,6 +49,10 @@ enum AudioEvent {
   discFlip,
   lineDraw,
   boxClaim,
+  shotFire,
+  shotSplash,
+  shotHit,
+  shipSunk,
   extraTurn,
   markPlace,
   submitPop,
@@ -334,6 +338,90 @@ const Map<AudioEvent, SoundRecipe> soundRecipes = {
     ],
     gain: 0.5,
     cooldownMs: 500,
+    maxConcurrent: 1,
+  ),
+
+  // Battleship shell whoosh: bandpass noise sweeping down with a
+  // falling whistle, fired the frame the shot animation starts.
+  AudioEvent.shotFire: SoundRecipe(
+    noises: [
+      NoiseBurst(
+          durMs: 340,
+          filterFreq: 3200,
+          filterFreqEnd: 700,
+          q: 1.2,
+          gain: 0.75),
+    ],
+    tones: [Tone(1560, freqEnd: 620, durMs: 320, type: 'sine', gain: 0.22)],
+    gain: 0.55,
+    cooldownMs: 250,
+    maxConcurrent: 1,
+  ),
+  // Splash: soft lowpassed noise wash + two droplet blips, synced to
+  // the ripple rings expanding on a miss reveal.
+  AudioEvent.shotSplash: SoundRecipe(
+    noises: [
+      NoiseBurst(
+          durMs: 380,
+          filterFreq: 1400,
+          filterFreqEnd: 500,
+          filterType: 'lowpass',
+          gain: 0.8),
+    ],
+    tones: [
+      Tone(880, freqEnd: 520, startMs: 60, durMs: 110, gain: 0.28),
+      Tone(1174, freqEnd: 700, startMs: 170, durMs: 120, gain: 0.22),
+    ],
+    gain: 0.55,
+    cooldownMs: 250,
+    maxConcurrent: 1,
+  ),
+  // Hit boom: deep sine thump under a noise crack, synced to the
+  // explosion pop on a hit reveal.
+  AudioEvent.shotHit: SoundRecipe(
+    tones: [
+      Tone(140, freqEnd: 55, durMs: 420, gain: 0.9),
+      Tone(320, freqEnd: 140, durMs: 180, type: 'triangle', gain: 0.45),
+    ],
+    noises: [
+      NoiseBurst(
+          durMs: 300,
+          filterFreq: 900,
+          filterFreqEnd: 220,
+          filterType: 'lowpass',
+          gain: 0.9),
+    ],
+    gain: 0.7,
+    cooldownMs: 300,
+    maxConcurrent: 1,
+  ),
+  // Sunk: bigger boom rolling into a two-tone ship horn / alarm,
+  // synced to the sunk outline reveal + shockwave.
+  AudioEvent.shipSunk: SoundRecipe(
+    tones: [
+      Tone(120, freqEnd: 48, durMs: 520, gain: 0.95),
+      Tone(392, startMs: 260, durMs: 240, type: 'sawtooth', gain: 0.20),
+      Tone(311, startMs: 260, durMs: 240, type: 'sawtooth', gain: 0.20),
+      Tone(392, startMs: 540, durMs: 420, type: 'sawtooth', gain: 0.22),
+      Tone(311, startMs: 540, durMs: 420, type: 'sawtooth', gain: 0.22),
+    ],
+    noises: [
+      NoiseBurst(
+          durMs: 420,
+          filterFreq: 800,
+          filterFreqEnd: 180,
+          filterType: 'lowpass',
+          gain: 0.9),
+      NoiseBurst(
+          startMs: 300,
+          durMs: 500,
+          filterFreq: 600,
+          filterFreqEnd: 300,
+          filterType: 'lowpass',
+          gain: 0.4),
+    ],
+    gain: 0.7,
+    cooldownMs: 600,
     maxConcurrent: 1,
   ),
   AudioEvent.markPlace: SoundRecipe(

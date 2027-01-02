@@ -8,7 +8,7 @@ import '../theme.dart';
 
 /// Home tile order (Aman's pick): Uno, Tic-Tac-Toe, Chess, Ludo,
 /// Snakes & Ladders, Connect Four, Punchline, Reversi, Dots and
-/// Boxes. Unknown/future
+/// Boxes, Battleship. Unknown/future
 /// games go after these, keeping server order among themselves.
 const preferredGameOrder = [
   'uno',
@@ -20,6 +20,7 @@ const preferredGameOrder = [
   'punchline',
   'reversi',
   'dots-and-boxes',
+  'battleship',
 ];
 
 List<GameInfo> orderGames(List<GameInfo> games) {
