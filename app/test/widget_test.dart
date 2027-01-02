@@ -4,8 +4,16 @@ import 'package:flutter_test/flutter_test.dart';
 
 void main() {
   test('renderer registry covers every backend game id', () {
-    expect(gameRenderers.keys,
-        containsAll(['connect-four', 'snakes-and-ladders', 'ludo', 'tic-tac-toe', 'chess']));
+    expect(
+        gameRenderers.keys,
+        containsAll([
+          'connect-four',
+          'snakes-and-ladders',
+          'ludo',
+          'tic-tac-toe',
+          'chess',
+          'reversi'
+        ]));
   });
 
   test('room model derives turn and winner from state', () {

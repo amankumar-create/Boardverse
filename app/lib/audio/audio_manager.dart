@@ -45,6 +45,8 @@ enum AudioEvent {
   pieceCapture,
   check,
   discDrop,
+  discPlace,
+  discFlip,
   markPlace,
   submitPop,
   votePop,
@@ -267,6 +269,26 @@ const Map<AudioEvent, SoundRecipe> soundRecipes = {
     tones: [Tone(300, freqEnd: 190, durMs: 80, type: 'triangle', gain: 0.45)],
     gain: 0.55,
     cooldownMs: 150,
+  ),
+  // Reversi disc thock: woody knock as the disc lands on the felt.
+  AudioEvent.discPlace: SoundRecipe(
+    tones: [Tone(190, freqEnd: 120, durMs: 95, gain: 0.75)],
+    noises: [
+      NoiseBurst(durMs: 60, filterFreq: 750, filterType: 'lowpass', gain: 0.7),
+    ],
+    gain: 0.6,
+    cooldownMs: 150,
+  ),
+  // One flipped disc: short bright tick. Cooldown stays under the 80ms
+  // flip stagger so every disc in the wave ticks in sync with its flip.
+  AudioEvent.discFlip: SoundRecipe(
+    tones: [Tone(920, freqEnd: 1240, durMs: 45, type: 'triangle', gain: 0.32)],
+    noises: [
+      NoiseBurst(durMs: 35, filterFreq: 2600, q: 1.3, gain: 0.4),
+    ],
+    gain: 0.45,
+    cooldownMs: 50,
+    maxConcurrent: 4,
   ),
   AudioEvent.markPlace: SoundRecipe(
     tones: [Tone(540, freqEnd: 720, durMs: 80, type: 'triangle', gain: 0.4)],

@@ -6,6 +6,7 @@ import '../theme.dart';
 import 'chess_renderer.dart';
 import 'ludo_renderer.dart';
 import 'punchline_renderer.dart';
+import 'reversi_renderer.dart';
 import 'snakes_renderer.dart';
 import 'uno_renderer.dart';
 
@@ -32,6 +33,7 @@ final Map<String, GameRenderer> gameRenderers = {
   'chess': chessRenderer,
   'punchline': punchlineRenderer,
   'uno': unoRenderer,
+  'reversi': reversiRenderer,
 };
 
 Widget unknownGameRenderer(BuildContext context, Room room, String myUserId,

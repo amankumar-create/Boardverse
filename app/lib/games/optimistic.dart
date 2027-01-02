@@ -29,6 +29,7 @@ Json? applyOptimisticMove(
     'chess' => _chess(next, move),
     'tic-tac-toe' => _ticTacToe(next, move, mySeat),
     'connect-four' => _connectFour(next, move, mySeat),
+    'reversi' => _reversi(next, move, mySeat),
     'uno' => _uno(next, move, mySeat),
     'punchline' => _punchline(next, move),
     _ => false,
@@ -85,8 +86,8 @@ bool _uno(Json state, Map<String, dynamic> move, int mySeat) {
   final seq = ((state['moveSeq'] as num?)?.toInt() ?? 0) + 1;
   int seatAt(int steps, [int dir = 0]) =>
       (mySeat + (dir == 0 ? direction : dir) * steps) % players.length;
-  final counts = Map<String, dynamic>.from(
-      (state['handCounts'] as Map?) ?? const {});
+  final counts =
+      Map<String, dynamic>.from((state['handCounts'] as Map?) ?? const {});
 
   switch (move['action']) {
     case 'play':
@@ -196,6 +197,119 @@ bool _connectFour(Json state, Map<String, dynamic> move, int mySeat) {
     }
   }
   return false; // column full: server will reject, nothing to render
+}
+
+/// Reversi is fully deterministic: place the disc, flip every outflanked
+/// line, and predict the exact next turn — including the automatic pass
+/// (opponent has no move, I go again) and game end. moveSeq is pre-bumped
+/// to the value the server will broadcast so the flip animation and its
+/// sounds fire once, on tap, and the confirmation dedupes.
+bool _reversi(Json state, Map<String, dynamic> move, int mySeat) {
+  final cell = (move['cell'] as num?)?.toInt();
+  final raw = state['board'] as List?;
+  if (cell == null || raw == null || raw.length != 64) return false;
+  if (cell < 0 || cell >= 64) return false;
+  final board = raw.map((e) => (e as num).toInt()).toList();
+  final disc = mySeat + 1;
+
+  List<int> flipsFor(int at, int colour) {
+    if (board[at] != 0) return const [];
+    final flips = <int>[];
+    final row = at ~/ 8, col = at % 8;
+    for (final (dr, dc) in const [
+      (-1, -1),
+      (-1, 0),
+      (-1, 1),
+      (0, -1),
+      (0, 1),
+      (1, -1),
+      (1, 0),
+      (1, 1),
+    ]) {
+      final line = <int>[];
+      var r = row + dr, c = col + dc;
+      while (r >= 0 &&
+          r < 8 &&
+          c >= 0 &&
+          c < 8 &&
+          board[r * 8 + c] == 3 - colour) {
+        line.add(r * 8 + c);
+        r += dr;
+        c += dc;
+      }
+      if (line.isNotEmpty &&
+          r >= 0 &&
+          r < 8 &&
+          c >= 0 &&
+          c < 8 &&
+          board[r * 8 + c] == colour) {
+        flips.addAll(line);
+      }
+    }
+    return flips;
+  }
+
+  List<int> legalFor(int colour) => [
+        for (var i = 0; i < 64; i++)
+          if (board[i] == 0 && flipsFor(i, colour).isNotEmpty) i
+      ];
+
+  final flips = flipsFor(cell, disc);
+  if (flips.isEmpty) return false; // server will reject; nothing to render
+  // Nearest-first, matching the server, so the flip wave rolls outward.
+  flips.sort((a, b) {
+    int dist(int f) {
+      final dr = (f ~/ 8 - cell ~/ 8).abs();
+      final dc = (f % 8 - cell % 8).abs();
+      return dr > dc ? dr : dc;
+    }
+
+    return dist(a).compareTo(dist(b));
+  });
+  board[cell] = disc;
+  for (final f in flips) {
+    board[f] = disc;
+  }
+  final black = board.where((c) => c == 1).length;
+  final white = board.where((c) => c == 2).length;
+
+  state['board'] = board;
+  state['scores'] = [black, white];
+  state['lastMove'] = cell;
+  state['lastMoveSeat'] = mySeat;
+  state['flipped'] = flips;
+  state['moveSeq'] = ((state['moveSeq'] as num?)?.toInt() ?? 0) + 1;
+
+  final opponentMoves = legalFor(3 - disc);
+  if (opponentMoves.isNotEmpty) {
+    state['passed'] = false;
+    state['legalMoves'] = opponentMoves;
+    state['turn'] = 1 - mySeat;
+    state['lastEvent'] =
+        '${mySeat == 0 ? 'Black' : 'White'} flips ${flips.length}';
+  } else {
+    final myMoves = legalFor(disc);
+    if (myMoves.isNotEmpty) {
+      state['passed'] = true;
+      state['legalMoves'] = myMoves;
+      state['turn'] = mySeat; // opponent passes, I go again
+      state['lastEvent'] = 'No moves — pass';
+    } else {
+      state['passed'] = false;
+      state['legalMoves'] = <int>[];
+      state['turn'] = mySeat;
+      state['finished'] = true;
+      final players =
+          ((state['players'] as List?) ?? []).map((e) => '$e').toList();
+      state['winner'] = black == white ? null : players[black > white ? 0 : 1];
+      state['lastEvent'] = black == white
+          ? 'Draw $black–$white'
+          : '${black > white ? 'Black' : 'White'} wins '
+              '${black > white ? black : white}–${black > white ? white : black}';
+    }
+  }
+  state['optimisticTurnSet'] = true;
+  return true;
 }
 
 /// Applies a chess move to the piece placement only. No legality checks —

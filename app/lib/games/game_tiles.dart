@@ -103,6 +103,7 @@ CustomPainter gameTilePainter(String gameId, {bool light = false}) =>
       'tic-tac-toe' => _TicTacToeTilePainter(light),
       'punchline' => _PunchlineTilePainter(light),
       'uno' => _UnoTilePainter(light),
+      'reversi' => _ReversiTilePainter(light),
       _ => _DiceTilePainter(light),
     };
 
@@ -704,5 +705,105 @@ class _UnoTilePainter extends _TilePainter {
     card(canvas, u, 62, 46, 0.13, const Color(0xFFFFC61A), '+2',
         const Color(0xFF3A2E00));
     card(canvas, u, 79, 54, 0.38, const Color(0xFFFF4747), '★', Colors.white);
+  }
+}
+
+/// Reversi: green-felt 8x8 mini board, centre four discs, a black disc
+/// just landed (gold ring) with its flip wave rolling out — one disc
+/// caught mid-flip as a squashed ellipse — and legal-move dots waiting.
+class _ReversiTilePainter extends _TilePainter {
+  const _ReversiTilePainter(super.light);
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    const origin = 8.0, boardSize = 84.0, cell = boardSize / 8;
+    Offset centre(int row, int col) => Offset(
+        (origin + (col + 0.5) * cell) * u, (origin + (row + 0.5) * cell) * u);
+
+    // Felt board with soft shadow and rounded corners.
+    final boardRect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(origin * u, origin * u, boardSize * u, boardSize * u),
+        Radius.circular(9 * u));
+    canvas.drawRRect(boardRect.shift(Offset(1.5 * u, 2.5 * u)),
+        fill(Colors.black.withValues(alpha: 0.5)));
+    canvas.save();
+    canvas.clipRRect(boardRect);
+    canvas.drawRect(
+      Rect.fromLTWH(origin * u, origin * u, boardSize * u, boardSize * u),
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: light
+              ? const [Color(0xFF2FA85C), Color(0xFF1C7A40)]
+              : const [Color(0xFF176B41), Color(0xFF0B4426)],
+        ).createShader(Rect.fromLTWH(
+            origin * u, origin * u, boardSize * u, boardSize * u)),
+    );
+    // Subtle checker + grid lines.
+    for (var r = 0; r < 8; r++) {
+      for (var c = 0; c < 8; c++) {
+        if ((r + c).isEven) {
+          canvas.drawRect(
+            Rect.fromLTWH((origin + c * cell) * u, (origin + r * cell) * u,
+                cell * u, cell * u),
+            fill(Colors.white.withValues(alpha: light ? 0.10 : 0.06)),
+          );
+        }
+      }
+    }
+    final grid = stroke(Colors.black.withValues(alpha: 0.28), 0.9 * u);
+    for (var i = 1; i < 8; i++) {
+      canvas.drawLine(Offset((origin + i * cell) * u, origin * u),
+          Offset((origin + i * cell) * u, (origin + boardSize) * u), grid);
+      canvas.drawLine(Offset(origin * u, (origin + i * cell) * u),
+          Offset((origin + boardSize) * u, (origin + i * cell) * u), grid);
+    }
+    canvas.restore();
+    canvas.drawRRect(
+        boardRect, stroke(emerald.withValues(alpha: 0.65), 1.6 * u));
+
+    const black = Color(0xFF14161C);
+    const white = Color(0xFFF4F6FA);
+    // Centre four (white main diagonal) + a small mid-game cluster.
+    disc(canvas, centre(3, 3), 4.8 * u, white);
+    disc(canvas, centre(3, 4), 4.8 * u, black);
+    disc(canvas, centre(4, 3), 4.8 * u, black);
+    disc(canvas, centre(4, 4), 4.8 * u, white);
+    disc(canvas, centre(5, 5), 4.8 * u, white);
+    disc(canvas, centre(2, 5), 4.8 * u, white);
+    disc(canvas, centre(1, 4), 4.8 * u, white);
+    disc(canvas, centre(5, 2), 4.8 * u, black);
+    disc(canvas, centre(6, 4), 4.8 * u, black);
+    // Just-placed black disc, gold last-move ring.
+    disc(canvas, centre(2, 3), 4.8 * u, black);
+    canvas.drawCircle(centre(2, 3), 5.6 * u, stroke(gold, 1.7 * u));
+    // Disc caught mid-flip: squashed ellipse, half black half white.
+    final flipCentre = centre(4, 5);
+    canvas.drawOval(
+        Rect.fromCenter(
+            center: flipCentre + Offset(0, 0.8 * u),
+            width: 4.4 * u,
+            height: 8.6 * u),
+        fill(Colors.black.withValues(alpha: 0.45)));
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(
+        flipCentre.dx - 2.2 * u, flipCentre.dy - 4.3 * u, 2.2 * u, 8.6 * u));
+    canvas.drawOval(
+        Rect.fromCenter(center: flipCentre, width: 4.4 * u, height: 8.6 * u),
+        fill(black));
+    canvas.restore();
+    canvas.save();
+    canvas.clipRect(Rect.fromLTWH(
+        flipCentre.dx, flipCentre.dy - 4.3 * u, 2.2 * u, 8.6 * u));
+    canvas.drawOval(
+        Rect.fromCenter(center: flipCentre, width: 4.4 * u, height: 8.6 * u),
+        fill(white));
+    canvas.restore();
+    // Legal-move dots for the next player.
+    for (final (r, c) in [(2, 2), (5, 3), (3, 6), (6, 6)]) {
+      canvas.drawCircle(
+          centre(r, c), 2.1 * u, fill(Colors.white.withValues(alpha: 0.55)));
+    }
   }
 }
