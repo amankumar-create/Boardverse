@@ -12,7 +12,8 @@ void main() {
           'ludo',
           'tic-tac-toe',
           'chess',
-          'reversi'
+          'reversi',
+          'dots-and-boxes'
         ]));
   });
 

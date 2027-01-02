@@ -30,6 +30,7 @@ Json? applyOptimisticMove(
     'tic-tac-toe' => _ticTacToe(next, move, mySeat),
     'connect-four' => _connectFour(next, move, mySeat),
     'reversi' => _reversi(next, move, mySeat),
+    'dots-and-boxes' => _dotsAndBoxes(next, move, mySeat),
     'uno' => _uno(next, move, mySeat),
     'punchline' => _punchline(next, move),
     _ => false,
@@ -307,6 +308,112 @@ bool _reversi(Json state, Map<String, dynamic> move, int mySeat) {
           : '${black > white ? 'Black' : 'White'} wins '
               '${black > white ? black : white}–${black > white ? white : black}';
     }
+  }
+  state['optimisticTurnSet'] = true;
+  return true;
+}
+
+/// Dots and Boxes is fully deterministic: claim the edge, fill any
+/// box it completes (one or two), and predict the exact next turn —
+/// a box claim keeps the turn with me, otherwise it passes on.
+/// moveSeq is pre-bumped to the value the server will broadcast so
+/// the draw/fill animation and its sounds fire once, on tap, and
+/// the confirmation dedupes. Edge ids mirror the backend: horizontal
+/// row * 4 + col (0..19), vertical 20 + row * 5 + col (20..39).
+bool _dotsAndBoxes(Json state, Map<String, dynamic> move, int mySeat) {
+  final edge = (move['edge'] as num?)?.toInt();
+  final rawEdges = state['edges'] as List?;
+  final rawBoxes = state['boxes'] as List?;
+  if (edge == null || rawEdges == null || rawBoxes == null) return false;
+  if (rawEdges.length != 40 || rawBoxes.length != 16) return false;
+  if (edge < 0 || edge >= 40) return false;
+  final edges = rawEdges.map((e) => (e as num).toInt()).toList();
+  final boxes = rawBoxes.map((e) => (e as num).toInt()).toList();
+  if (edges[edge] != -1) return false; // claimed: nothing to render
+  final players = ((state['players'] as List?) ?? []).map((e) => '$e').toList();
+  if (players.length < 2 || mySeat >= players.length) return false;
+
+  List<int> boxEdges(int box) {
+    final row = box ~/ 4, col = box % 4;
+    return [
+      row * 4 + col, // top
+      (row + 1) * 4 + col, // bottom
+      20 + row * 5 + col, // left
+      20 + row * 5 + col + 1, // right
+    ];
+  }
+
+  List<int> adjacentBoxes(int e) {
+    if (e < 20) {
+      final row = e ~/ 4, col = e % 4;
+      return [
+        if (row > 0) (row - 1) * 4 + col,
+        if (row < 4) row * 4 + col,
+      ];
+    }
+    final v = e - 20;
+    final row = v ~/ 5, col = v % 5;
+    return [
+      if (col > 0) row * 4 + col - 1,
+      if (col < 4) row * 4 + col,
+    ];
+  }
+
+  edges[edge] = mySeat;
+  final completed = <int>[];
+  for (final box in adjacentBoxes(edge)) {
+    if (boxes[box] == -1 && boxEdges(box).every((e) => edges[e] != -1)) {
+      boxes[box] = mySeat;
+      completed.add(box);
+    }
+  }
+  final scores = ((state['scores'] as List?) ?? [])
+      .map((e) => (e as num).toInt())
+      .toList();
+  while (scores.length < players.length) {
+    scores.add(0);
+  }
+  scores[mySeat] += completed.length;
+
+  state['edges'] = edges;
+  state['boxes'] = boxes;
+  state['scores'] = scores;
+  state['lastEdge'] = edge;
+  state['lastEdgeSeat'] = mySeat;
+  state['lastCompleted'] = completed;
+  state['moveSeq'] = ((state['moveSeq'] as num?)?.toInt() ?? 0) + 1;
+
+  if (edges.every((e) => e != -1)) {
+    state['extraTurn'] = false;
+    state['turn'] = mySeat;
+    state['finished'] = true;
+    final best = scores.reduce((a, b) => a > b ? a : b);
+    final winners = [
+      for (var i = 0; i < players.length; i++)
+        if (scores[i] == best) players[i]
+    ];
+    if (winners.length == players.length) {
+      state['winners'] = <String>[];
+      state['winner'] = null;
+      state['lastEvent'] = 'Draw $best–$best';
+    } else if (winners.length == 1) {
+      state['winners'] = winners;
+      state['winner'] = winners.first;
+      state['lastEvent'] = 'Most boxes wins $best';
+    } else {
+      state['winners'] = winners;
+      state['winner'] = null;
+      state['lastEvent'] = 'Joint winners with $best boxes';
+    }
+  } else if (completed.isNotEmpty) {
+    state['extraTurn'] = true;
+    state['turn'] = mySeat; // box claimed: I go again
+    state['lastEvent'] =
+        completed.length == 2 ? 'Double box! Go again' : 'Box! Go again';
+  } else {
+    state['extraTurn'] = false;
+    state['turn'] = (mySeat + 1) % players.length;
+    state['lastEvent'] = 'Edge claimed';
   }
   state['optimisticTurnSet'] = true;
   return true;

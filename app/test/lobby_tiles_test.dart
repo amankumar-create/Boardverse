@@ -178,6 +178,7 @@ void main() {
       _game('tic-tac-toe', 'Tic-Tac-Toe', 2, 2),
       _game('future-a', 'Future A', 2, 2),
       _game('reversi', 'Reversi', 2, 2),
+      _game('dots-and-boxes', 'Dots and Boxes', 2, 4),
     ];
     expect(orderGames(games).map((g) => g.id).toList(), [
       'uno',
@@ -188,6 +189,7 @@ void main() {
       'connect-four',
       'punchline',
       'reversi',
+      'dots-and-boxes',
       'future-b',
       'future-a',
     ]);
@@ -207,6 +209,7 @@ void main() {
       _game('snakes-and-ladders', 'Snakes & Ladders', 2, 4),
       _game('chess', 'Chess', 2, 2),
       _game('reversi', 'Reversi', 2, 2),
+      _game('dots-and-boxes', 'Dots and Boxes', 2, 4),
     ];
     await tester.pumpWidget(_app(state));
     await tester.pump();

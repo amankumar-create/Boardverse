@@ -47,6 +47,9 @@ enum AudioEvent {
   discDrop,
   discPlace,
   discFlip,
+  lineDraw,
+  boxClaim,
+  extraTurn,
   markPlace,
   submitPop,
   votePop,
@@ -289,6 +292,49 @@ const Map<AudioEvent, SoundRecipe> soundRecipes = {
     gain: 0.45,
     cooldownMs: 50,
     maxConcurrent: 4,
+  ),
+  // Dots and Boxes pencil scratch: bandpass noise sweeping down as
+  // the edge draws from dot to dot, with a soft pop as it lands.
+  AudioEvent.lineDraw: SoundRecipe(
+    noises: [
+      NoiseBurst(
+          durMs: 190,
+          filterFreq: 2600,
+          filterFreqEnd: 1100,
+          q: 1.1,
+          gain: 0.65),
+      NoiseBurst(
+          startMs: 170,
+          durMs: 55,
+          filterFreq: 900,
+          filterType: 'lowpass',
+          gain: 0.45),
+    ],
+    gain: 0.5,
+    cooldownMs: 120,
+  ),
+  // Box claimed: bright two-note chime synced to the fill pop.
+  // Cooldown stays under the 90ms double-box stagger so each box
+  // in a double claim chimes with its own pop.
+  AudioEvent.boxClaim: SoundRecipe(
+    tones: [
+      Tone(784, durMs: 120, type: 'triangle', gain: 0.42),
+      Tone(1046, startMs: 85, durMs: 190, type: 'triangle', gain: 0.42),
+    ],
+    gain: 0.55,
+    cooldownMs: 80,
+    maxConcurrent: 2,
+  ),
+  // Extra turn ding: queued behind the draw/fill animation so it
+  // lands with the settled board (see playAfterAnimations).
+  AudioEvent.extraTurn: SoundRecipe(
+    tones: [
+      Tone(1046, durMs: 110, type: 'sine', gain: 0.4),
+      Tone(1318, startMs: 100, durMs: 200, type: 'sine', gain: 0.4),
+    ],
+    gain: 0.5,
+    cooldownMs: 500,
+    maxConcurrent: 1,
   ),
   AudioEvent.markPlace: SoundRecipe(
     tones: [Tone(540, freqEnd: 720, durMs: 80, type: 'triangle', gain: 0.4)],

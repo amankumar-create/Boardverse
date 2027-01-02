@@ -104,6 +104,7 @@ CustomPainter gameTilePainter(String gameId, {bool light = false}) =>
       'punchline' => _PunchlineTilePainter(light),
       'uno' => _UnoTilePainter(light),
       'reversi' => _ReversiTilePainter(light),
+      'dots-and-boxes' => _DotsTilePainter(light),
       _ => _DiceTilePainter(light),
     };
 
@@ -804,6 +805,111 @@ class _ReversiTilePainter extends _TilePainter {
     for (final (r, c) in [(2, 2), (5, 3), (3, 6), (6, 6)]) {
       canvas.drawCircle(
           centre(r, c), 2.1 * u, fill(Colors.white.withValues(alpha: 0.55)));
+    }
+  }
+}
+
+/// Dots and Boxes: 5x5 dot grid, a few boxes already claimed in seat
+/// colours, one three-sided box glowing gold with its missing edge
+/// dashed in white — the next tap takes it.
+class _DotsTilePainter extends _TilePainter {
+  const _DotsTilePainter(super.light);
+
+  @override
+  void paintArt(Canvas canvas, double u) {
+    // Grid stops at 80 units so the name/badge strip stays clear.
+    const origin = 11.0, cell = 17.25;
+    Offset dot(int row, int col) =>
+        Offset((origin + col * cell) * u, (origin + row * cell) * u);
+    // Edge ids mirror the game: h row * 4 + col, v 20 + row * 5 + col.
+    (Offset, Offset) ends(int edge) {
+      if (edge < 20) {
+        final row = edge ~/ 4, col = edge % 4;
+        return (dot(row, col), dot(row, col + 1));
+      }
+      final v = edge - 20;
+      final row = v ~/ 5, col = v % 5;
+      return (dot(row, col), dot(row + 1, col));
+    }
+
+    int h(int row, int col) => row * 4 + col;
+    int v(int row, int col) => 20 + row * 5 + col;
+
+    // Claimed boxes (row, col, seat) and their four edges.
+    const claimedBoxes = [(0, 1, 2), (1, 0, 0), (2, 2, 3), (3, 1, 1)];
+    // Extra claimed edges around the glowing three-sided box (2, 0)
+    // and a couple of stray moves elsewhere.
+    final claimedEdges = <int, Color>{
+      h(2, 0): seatColors[1], // top of the glowing box
+      v(2, 0): seatColors[0], // its left
+      h(3, 0): seatColors[2], // its bottom; right edge still missing
+      h(0, 3): seatColors[3],
+      v(0, 4): seatColors[0],
+      h(4, 3): seatColors[2],
+    };
+    for (final (row, col, seat) in claimedBoxes) {
+      claimedEdges[h(row, col)] = seatColors[seat];
+      claimedEdges[h(row + 1, col)] = seatColors[seat];
+      claimedEdges[v(row, col)] = seatColors[seat];
+      claimedEdges[v(row, col + 1)] = seatColors[seat];
+    }
+
+    // Box fills first: claimed in seat colour, glowing box in gold.
+    for (final (row, col, seat) in claimedBoxes) {
+      final rect = Rect.fromLTWH((origin + col * cell + 1.6) * u,
+          (origin + row * cell + 1.6) * u, (cell - 3.2) * u, (cell - 3.2) * u);
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(rect, Radius.circular(3.5 * u)),
+        fill(seatColors[seat].withValues(alpha: light ? 0.55 : 0.5)),
+      );
+    }
+    final glowRect = Rect.fromLTWH((origin + 1.6) * u,
+        (origin + 2 * cell + 1.6) * u, (cell - 3.2) * u, (cell - 3.2) * u);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(glowRect, Radius.circular(3.5 * u)),
+      fill(gold.withValues(alpha: light ? 0.45 : 0.35)),
+    );
+
+    // Faint guides for every unclaimed edge.
+    final guide = stroke(
+        (light ? const Color(0xFF8A7D63) : Colors.white)
+            .withValues(alpha: light ? 0.45 : 0.28),
+        1.8 * u);
+    for (var edge = 0; edge < 40; edge++) {
+      if (claimedEdges.containsKey(edge)) continue;
+      final (a, b) = ends(edge);
+      canvas.drawLine(
+          Offset.lerp(a, b, 0.16)!, Offset.lerp(b, a, 0.16)!, guide);
+    }
+
+    // Claimed edges: thick rounded seat-colour lines with shadow.
+    for (final entry in claimedEdges.entries) {
+      final (a, b) = ends(entry.key);
+      canvas.drawLine(a + Offset(0, 1.2 * u), b + Offset(0, 1.2 * u),
+          stroke(Colors.black.withValues(alpha: 0.4), 4.6 * u));
+      canvas.drawLine(a, b, stroke(entry.value, 4.2 * u));
+    }
+
+    // The missing edge of the glowing box, dashed white: tap here.
+    final (ma, mb) = ends(v(2, 1));
+    final dash =
+        stroke(light ? const Color(0xFF3A2E00) : Colors.white, 3.4 * u);
+    for (var i = 0; i < 3; i++) {
+      canvas.drawLine(
+        Offset.lerp(ma, mb, 0.08 + i * 0.32)!,
+        Offset.lerp(ma, mb, 0.30 + i * 0.32)!,
+        dash,
+      );
+    }
+
+    // Dots on top of every joint.
+    for (var row = 0; row <= 4; row++) {
+      for (var col = 0; col <= 4; col++) {
+        canvas.drawCircle(dot(row, col) + Offset(0, 0.8 * u), 2.7 * u,
+            fill(Colors.black.withValues(alpha: 0.4)));
+        canvas.drawCircle(dot(row, col), 2.7 * u,
+            fill(light ? const Color(0xFF2B2118) : const Color(0xFFF6F7FB)));
+      }
     }
   }
 }

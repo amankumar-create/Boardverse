@@ -32,6 +32,7 @@ Color gameAccent(String gameId) => switch (gameId) {
       'punchline' => pink,
       'uno' => danger,
       'reversi' => emerald,
+      'dots-and-boxes' => orange,
       _ => lime,
     };
 

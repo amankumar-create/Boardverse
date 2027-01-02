@@ -4,6 +4,7 @@ import '../audio/audio_manager.dart';
 import '../models.dart';
 import '../theme.dart';
 import 'chess_renderer.dart';
+import 'dots_renderer.dart';
 import 'ludo_renderer.dart';
 import 'punchline_renderer.dart';
 import 'reversi_renderer.dart';
@@ -34,6 +35,7 @@ final Map<String, GameRenderer> gameRenderers = {
   'punchline': punchlineRenderer,
   'uno': unoRenderer,
   'reversi': reversiRenderer,
+  'dots-and-boxes': dotsAndBoxesRenderer,
 };
 
 Widget unknownGameRenderer(BuildContext context, Room room, String myUserId,
