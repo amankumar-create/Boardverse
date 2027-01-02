@@ -5,6 +5,7 @@ import 'package:boardverse_app/games/optimistic.dart';
 import 'package:boardverse_app/models.dart';
 import 'package:boardverse_app/screens/lobby_screen.dart';
 import 'package:boardverse_app/theme.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -152,9 +153,48 @@ Widget app(Room room,
       ),
     );
 
+Offset placeCellCenter(WidgetTester tester, int cell) =>
+    tester.getCenter(find.byKey(Key('battleship-place-cell-$cell')));
+
+/// Press on [fromCell]'s centre and drag to [toCell]'s centre in
+/// steps, leaving the pointer down so mid-drag state can be checked.
+Future<TestGesture> dragShipTo(WidgetTester tester, int fromCell, int toCell,
+    {PointerDeviceKind kind = PointerDeviceKind.touch}) async {
+  final from = placeCellCenter(tester, fromCell);
+  final to = placeCellCenter(tester, toCell);
+  final gesture = await tester.startGesture(from, kind: kind);
+  for (var i = 1; i <= 4; i++) {
+    await gesture.moveTo(Offset.lerp(from, to, i / 4)!);
+    await tester.pump();
+  }
+  return gesture;
+}
+
+/// Tap a placement cell with an explicit pointer timestamp, so
+/// double-tap windows can be crossed deterministically (test pointer
+/// timestamps do not advance with pump durations).
+Future<void> tapPlaceCell(WidgetTester tester, int cell,
+    {Duration stamp = Duration.zero}) async {
+  final gesture = await tester.startGesture(placeCellCenter(tester, cell));
+  await gesture.up(timeStamp: stamp);
+  await tester.pump();
+}
+
+Color tintColor(WidgetTester tester, int cell) {
+  final container =
+      tester.widget<Container>(find.byKey(Key('battleship-drag-tint-$cell')));
+  return (container.decoration as BoxDecoration).color!;
+}
+
+const validTint = Color(0xFF2FD35F);
+const invalidTint = Color(0xFFFF5D5D); // danger
+
 Set<int> placedShipCells(WidgetTester tester) => {
       for (var cell = 0; cell < 100; cell++)
-        if (find.byKey(Key('battleship-place-ship-$cell')).evaluate().isNotEmpty)
+        if (find
+            .byKey(Key('battleship-place-ship-$cell'))
+            .evaluate()
+            .isNotEmpty)
           cell
     };
 
@@ -191,7 +231,8 @@ void main() {
     });
 
     test('fire renders pending marker, never guesses the result', () {
-      final state = battleshipState(phase: 'BATTLE', myReady: true, opponentReady: true);
+      final state =
+          battleshipState(phase: 'BATTLE', myReady: true, opponentReady: true);
       final next = applyOptimisticMove(
           'battleship', state, {'action': 'fire', 'cell': 42}, 0)!;
       expect(next['myShots'], [
@@ -205,12 +246,13 @@ void main() {
       expect(state['moveSeq'], 0);
 
       expect(
-          applyOptimisticMove('battleship', next, {'action': 'fire', 'cell': 42}, 0),
+          applyOptimisticMove(
+              'battleship', next, {'action': 'fire', 'cell': 42}, 0),
           isNull,
           reason: 'repeat shot');
       expect(
-          applyOptimisticMove(
-              'battleship', battleshipState(), {'action': 'fire', 'cell': 42}, 0),
+          applyOptimisticMove('battleship', battleshipState(),
+              {'action': 'fire', 'cell': 42}, 0),
           isNull,
           reason: 'still placing');
     });
@@ -231,8 +273,11 @@ void main() {
 
       // Shuffle re-rolls locally and instantly.
       var shuffled = initial;
-      for (var i = 0; i < 5 && shuffled.length == initial.length &&
-          shuffled.containsAll(initial); i++) {
+      for (var i = 0;
+          i < 5 &&
+              shuffled.length == initial.length &&
+              shuffled.containsAll(initial);
+          i++) {
         await tester.tap(find.byKey(const Key('battleship-shuffle')));
         await tester.pump();
         shuffled = placedShipCells(tester);
@@ -267,8 +312,8 @@ void main() {
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
       expect(placements.length, 5);
-      expect(placements.map((p) => p['length']).toList()..sort(),
-          [2, 3, 3, 4, 5]);
+      expect(
+          placements.map((p) => p['length']).toList()..sort(), [2, 3, 3, 4, 5]);
       final cells = <int>{};
       for (final p in placements) {
         for (var k = 0; k < (p['length'] as int); k++) {
@@ -299,8 +344,7 @@ void main() {
       expect(cells.length, 17);
     });
 
-    testWidgets('ready state locks controls and shows waiting',
-        (tester) async {
+    testWidgets('ready state locks controls and shows waiting', (tester) async {
       tester.view.physicalSize = const Size(390, 844);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -308,12 +352,261 @@ void main() {
           battleshipState(myReady: true, opponentReady: false))));
       await tester.pump();
       expect(find.text('✓ Ready — waiting…'), findsOneWidget);
-      final shuffle = tester.widget<OutlinedButton>(
-          find.byKey(const Key('battleship-shuffle')));
+      final shuffle = tester
+          .widget<OutlinedButton>(find.byKey(const Key('battleship-shuffle')));
       expect(shuffle.onPressed, isNull);
-      final ready =
-          tester.widget<FilledButton>(find.byKey(const Key('battleship-ready')));
+      final ready = tester
+          .widget<FilledButton>(find.byKey(const Key('battleship-ready')));
       expect(ready.onPressed, isNull);
+    });
+  });
+
+  group('battleship drag placement', () {
+    late FakeEngine engine;
+    late DateTime now;
+    late AudioManager audio;
+
+    setUp(() {
+      engine = FakeEngine();
+      now = DateTime(2027, 1, 2);
+      audio = AudioManager.instance;
+      audio.debugSetEngine(engine);
+      audio.debugSetClock(() => now);
+      audio.debugResetState();
+    });
+    tearDown(() {
+      audio.debugResetState();
+      audio.debugSetClock(DateTime.now);
+    });
+
+    Future<void> pumpPlacement(WidgetTester tester,
+        {void Function(Map<String, dynamic>)? onMove}) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester
+          .pumpWidget(app(battleshipRoom(battleshipState()), onMove: onMove));
+      await tester.pump();
+    }
+
+    testWidgets(
+        'drag places exactly on target cell, stern grab keeps '
+        'offset, Ready sends dragged fleet', (tester) async {
+      Map<String, dynamic>? sent;
+      await pumpPlacement(tester, onMove: (m) => sent = m);
+
+      // Destroyer bow 80 -> 95, checking the ghost + green tint live.
+      var gesture = await dragShipTo(tester, 80, 95);
+      expect(find.byKey(const Key('battleship-drag-ghost')), findsOneWidget);
+      expect(find.bySemanticsLabel('Destroyer dragging'), findsOneWidget);
+      expect(tintColor(tester, 95), validTint.withValues(alpha: 0.48));
+      expect(tintColor(tester, 96), validTint.withValues(alpha: 0.48));
+      expect(find.text('Release to drop'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      var cells = placedShipCells(tester);
+      expect(cells, containsAll([95, 96]));
+      expect(cells, isNot(contains(80)));
+      expect(cells.length, 17);
+      expect(find.byKey(const Key('battleship-drag-ghost')), findsNothing);
+      expect(engine.played, [AudioEvent.buttonTap, AudioEvent.discPlace],
+          reason: 'soft pickup, thock on drop');
+
+      // Grab the submarine by its stern (62) and pull the pointer to
+      // 57: the bow must land at 55, identity/length preserved.
+      now = now.add(const Duration(milliseconds: 300));
+      gesture = await dragShipTo(tester, 62, 57);
+      expect(find.bySemanticsLabel('Submarine dragging'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      cells = placedShipCells(tester);
+      expect(cells, containsAll([55, 56, 57]));
+      expect(cells, isNot(contains(60)));
+      expect(cells.length, 17);
+
+      // Ready submits the dragged positions, server contract unchanged.
+      now = now.add(const Duration(milliseconds: 300));
+      await tester.tap(find.byKey(const Key('battleship-ready')));
+      await tester.pump();
+      expect(sent?['action'], 'place');
+      final placements = (sent?['placements'] as List)
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      expect(
+          placements[3], {'row': 5, 'col': 5, 'horizontal': true, 'length': 3});
+      expect(
+          placements[4], {'row': 9, 'col': 5, 'horizontal': true, 'length': 2});
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'invalid drops (overlap, out of bounds) tint red and '
+        'return to origin', (tester) async {
+      await pumpPlacement(tester);
+      final initial = placedShipCells(tester);
+
+      // Destroyer onto the submarine at 60-61: overlap.
+      var gesture = await dragShipTo(tester, 80, 60);
+      expect(tintColor(tester, 60), invalidTint.withValues(alpha: 0.48));
+      expect(tintColor(tester, 61), invalidTint.withValues(alpha: 0.48));
+      expect(find.text("✕ Won't fit there"), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(placedShipCells(tester), initial,
+          reason: 'overlap drop snapped back to origin');
+
+      // Carrier bow to column 8: stern hangs off the edge.
+      gesture = await dragShipTo(tester, 0, 8);
+      expect(find.byKey(const Key('battleship-drag-ghost')), findsOneWidget);
+      expect(tintColor(tester, 8), invalidTint.withValues(alpha: 0.48));
+      expect(tintColor(tester, 9), invalidTint.withValues(alpha: 0.48));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(placedShipCells(tester), initial,
+          reason: 'out-of-bounds drop snapped back to origin');
+      expect(find.byKey(const Key('battleship-drag-ghost')), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+        'double-tap rotates in place; impossible rotation '
+        'flashes red and changes nothing', (tester) async {
+      await pumpPlacement(tester);
+      final initial = placedShipCells(tester);
+
+      await tester.tap(find.byKey(const Key('battleship-place-cell-80')));
+      await tester.tap(find.byKey(const Key('battleship-place-cell-80')));
+      await tester.pump();
+      var cells = placedShipCells(tester);
+      expect(cells, containsAll([80, 90]), reason: 'destroyer turned');
+      expect(cells, isNot(contains(81)));
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsNothing,
+          reason: 'plain double-tap settles, not held');
+      expect(find.text('Drag a ship · double-tap to rotate'), findsOneWidget);
+
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('battleship-place-cell-80')));
+      await tester.tap(find.byKey(const Key('battleship-place-cell-80')));
+      await tester.pump();
+      expect(placedShipCells(tester), initial, reason: 'rotated back');
+
+      // Battleship (20-23) fits nowhere turned: flash, no change.
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('battleship-place-cell-20')));
+      await tester.tap(find.byKey(const Key('battleship-place-cell-20')));
+      await tester.pump();
+      expect(find.byKey(const Key('battleship-flash-20')), findsOneWidget);
+      expect(find.byKey(const Key('battleship-flash-40')), findsOneWidget);
+      expect(placedShipCells(tester), initial);
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsNothing);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const Key('battleship-flash-20')), findsNothing,
+          reason: 'flash clears itself');
+    });
+
+    testWidgets(
+        'tap picks up, tap water places, tap again puts down; '
+        'invalid water keeps it held', (tester) async {
+      await pumpPlacement(tester);
+
+      await tester.tap(find.byKey(const Key('battleship-place-cell-80')));
+      await tester.pump();
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsOneWidget);
+      expect(find.bySemanticsLabel('Destroyer lifted'), findsOneWidget);
+      expect(
+          find.text('Tap water to place · double-tap rotates'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('battleship-place-cell-95')));
+      await tester.pump();
+      expect(placedShipCells(tester), containsAll([95, 96]));
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsNothing);
+
+      // Pick up and put straight back down (taps a second apart, so
+      // no double-tap rotate).
+      await tapPlaceCell(tester, 95, stamp: const Duration(seconds: 1));
+      await tapPlaceCell(tester, 95, stamp: const Duration(seconds: 2));
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsNothing);
+      expect(placedShipCells(tester), containsAll([95, 96]));
+
+      // Held submarine's bow tapped to 93 would overlap the
+      // destroyer at 95: flash, still held at 60-62.
+      await tapPlaceCell(tester, 60, stamp: const Duration(seconds: 3));
+      await tester.tap(find.byKey(const Key('battleship-place-cell-93')));
+      await tester.pump();
+      expect(find.byKey(const Key('battleship-flash-93')), findsOneWidget);
+      expect(find.byKey(const Key('battleship-flash-95')), findsOneWidget);
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsOneWidget);
+      expect(placedShipCells(tester), containsAll([60, 61, 62, 95, 96]));
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.tap(find.byKey(const Key('battleship-place-cell-63')));
+      await tester.pump();
+      expect(placedShipCells(tester), containsAll([63, 64, 65, 95, 96]));
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsNothing);
+    });
+
+    testWidgets('pip picks up, rotate button turns the held ship',
+        (tester) async {
+      await pumpPlacement(tester);
+      await tester.tap(find.byKey(const Key('battleship-ship-pip-4')));
+      await tester.pump();
+      expect(find.bySemanticsLabel('Destroyer lifted'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('battleship-rotate')));
+      await tester.pump();
+      var cells = placedShipCells(tester);
+      expect(cells, containsAll([80, 90]));
+      expect(cells, isNot(contains(81)));
+      expect(find.byKey(const Key('battleship-lifted-ship')), findsOneWidget,
+          reason: 'still held after button rotate');
+
+      await tester.tap(find.byKey(const Key('battleship-place-cell-85')));
+      await tester.pump();
+      cells = placedShipCells(tester);
+      expect(cells, containsAll([85, 95]), reason: 'placed vertically');
+      expect(cells.length, 17);
+    });
+
+    testWidgets('mouse drag works like touch', (tester) async {
+      await pumpPlacement(tester);
+      final gesture =
+          await dragShipTo(tester, 80, 85, kind: PointerDeviceKind.mouse);
+      expect(find.byKey(const Key('battleship-drag-ghost')), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      final cells = placedShipCells(tester);
+      expect(cells, containsAll([85, 86]));
+      expect(cells, isNot(contains(80)));
+    });
+
+    testWidgets('dragging a ship does not scroll the page', (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        theme: boardverseTheme(),
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Builder(
+                  builder: (context) => battleshipRenderer(
+                      context, battleshipRoom(battleshipState()), '1', (_) {}),
+                ),
+              ),
+              const SizedBox(height: 1200),
+            ]),
+          ),
+        ),
+      ));
+      await tester.pump();
+      final gesture = await dragShipTo(tester, 80, 50);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(placedShipCells(tester), containsAll([50, 51]),
+          reason: 'vertical drag moved the ship');
+      final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+      expect(scroll.position.pixels, 0, reason: 'page never scrolled');
     });
   });
 
@@ -379,11 +672,12 @@ void main() {
       expect(sent, {'action': 'fire', 'cell': 42});
 
       // AppState renders the optimistic pending shot in the same frame.
-      final optimistic =
-          applyOptimisticMove('battleship', state, {'action': 'fire', 'cell': 42}, 0)!;
+      final optimistic = applyOptimisticMove(
+          'battleship', state, {'action': 'fire', 'cell': 42}, 0)!;
       await tester.pumpWidget(app(battleshipRoom(optimistic)));
       await tester.pump();
-      expect(find.byKey(const Key('battleship-enemy-pending-42')), findsOneWidget);
+      expect(
+          find.byKey(const Key('battleship-enemy-pending-42')), findsOneWidget);
       expect(find.byKey(const Key('battleship-enemy-anim')), findsOneWidget);
       expect(engine.played, [AudioEvent.shotFire],
           reason: 'whoosh at tap, result not guessed');
@@ -409,7 +703,8 @@ void main() {
       await tester.pump();
       expect(engine.played, [AudioEvent.shotFire, AudioEvent.shotHit]);
       expect(find.byKey(const Key('battleship-enemy-hit-42')), findsOneWidget);
-      expect(find.byKey(const Key('battleship-enemy-pending-42')), findsNothing);
+      expect(
+          find.byKey(const Key('battleship-enemy-pending-42')), findsNothing);
 
       await tester.pump(const Duration(milliseconds: 800));
       await tester.pump();
@@ -431,8 +726,8 @@ void main() {
       var state = battle();
       await tester.pumpWidget(app(battleshipRoom(state)));
       await tester.pump();
-      var optimistic =
-          applyOptimisticMove('battleship', state, {'action': 'fire', 'cell': 55}, 0)!;
+      var optimistic = applyOptimisticMove(
+          'battleship', state, {'action': 'fire', 'cell': 55}, 0)!;
       await tester.pumpWidget(app(battleshipRoom(optimistic)));
       await tester.pump();
       now = now.add(const Duration(milliseconds: 400));
@@ -479,8 +774,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 900));
       await tester.pump();
       engine.played.clear();
-      optimistic =
-          applyOptimisticMove('battleship', state, {'action': 'fire', 'cell': 81}, 0)!;
+      optimistic = applyOptimisticMove(
+          'battleship', state, {'action': 'fire', 'cell': 81}, 0)!;
       await tester.pumpWidget(app(battleshipRoom(optimistic)));
       await tester.pump();
       expect(engine.played, [AudioEvent.shotFire]);
@@ -583,8 +878,10 @@ void main() {
       await tester.pump();
       final chip0 = tester.getRect(find.byKey(const Key('battleship-chip-0')));
       final chip1 = tester.getRect(find.byKey(const Key('battleship-chip-1')));
-      final pip = tester.getRect(find.byKey(const Key('battleship-enemy-pip-4')));
-      final cell = tester.getRect(find.byKey(const Key('battleship-enemy-cell-0')));
+      final pip =
+          tester.getRect(find.byKey(const Key('battleship-enemy-pip-4')));
+      final cell =
+          tester.getRect(find.byKey(const Key('battleship-enemy-cell-0')));
 
       await tester.pumpWidget(app(battleshipRoom(battle(
         turn: 1,
@@ -616,8 +913,10 @@ void main() {
 
       expect(tester.getRect(find.byKey(const Key('battleship-chip-0'))), chip0);
       expect(tester.getRect(find.byKey(const Key('battleship-chip-1'))), chip1);
-      expect(tester.getRect(find.byKey(const Key('battleship-enemy-pip-4'))), pip);
-      expect(tester.getRect(find.byKey(const Key('battleship-enemy-cell-0'))), cell);
+      expect(
+          tester.getRect(find.byKey(const Key('battleship-enemy-pip-4'))), pip);
+      expect(tester.getRect(find.byKey(const Key('battleship-enemy-cell-0'))),
+          cell);
       expect(chip0.height, 46);
     });
 
@@ -627,10 +926,11 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       for (final light in [false, true]) {
-        await tester.pumpWidget(
-            app(battleshipRoom(battleshipState()), light: light));
+        await tester
+            .pumpWidget(app(battleshipRoom(battleshipState()), light: light));
         await tester.pump();
-        expect(tester.takeException(), isNull, reason: 'placement light=$light');
+        expect(tester.takeException(), isNull,
+            reason: 'placement light=$light');
         final placeCell =
             tester.getRect(find.byKey(const Key('battleship-place-cell-99')));
         expect(placeCell.bottom, lessThan(844));
@@ -669,8 +969,8 @@ void main() {
           contains('Battleship'));
       expect(gameAccent('battleship'), ocean);
       expect(preferredGameOrder.last, 'battleship');
-      expect(preferredGameOrder[preferredGameOrder.length - 2],
-          'dots-and-boxes');
+      expect(
+          preferredGameOrder[preferredGameOrder.length - 2], 'dots-and-boxes');
     });
   });
 }

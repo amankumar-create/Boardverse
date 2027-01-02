@@ -6,6 +6,7 @@ import '../models.dart';
 import '../theme.dart';
 import 'dm_chat_screen.dart';
 import 'profile_sheet.dart';
+import 'wardrobe_screen.dart';
 
 // ---------------------------------------------------------------- Friends
 class FriendsScreen extends StatefulWidget {
@@ -389,20 +390,8 @@ class ProfileScreen extends StatefulWidget {
 class _ProfileScreenState extends State<ProfileScreen> {
   final name = TextEditingController();
   final bio = TextEditingController();
-  String color = '#B4FF39';
   bool initialised = false;
   String? saved;
-
-  static const palette = [
-    '#B4FF39',
-    '#FF6B9D',
-    '#4DC9FF',
-    '#FFD23F',
-    '#FF4747',
-    '#B388FF',
-    '#7CFF6B',
-    '#FF9F43',
-  ];
 
   @override
   Widget build(BuildContext context) {
@@ -411,7 +400,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (!initialised) {
       name.text = me.displayName;
       bio.text = me.bio;
-      color = me.avatarColor;
       initialised = true;
     }
     return PlayfulBackground(
@@ -419,7 +407,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
         children: [
-          const SectionHeader(icon: Icons.face, color: violet, label: 'Me'),
+          SectionHeader(
+              icon: Icons.face,
+              color: violet,
+              label: 'Me',
+              trailing: CoinPill(coins: me.coins)),
           const SizedBox(height: 20),
           Center(
             child: Container(
@@ -428,9 +420,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 shape: BoxShape.circle,
                 gradient: LinearGradient(colors: [violet, pink, gold, teal]),
               ),
-              child: avatar(
-                  name.text.isEmpty ? me.displayName : name.text, color,
-                  radius: 46),
+              child: avatar(name.text.isEmpty ? me.displayName : name.text,
+                  me.avatarColor,
+                  radius: 46, config: me.avatar),
             ),
           ),
           const SizedBox(height: 12),
@@ -461,6 +453,31 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 value: '${me.gamesPlayed}',
                 color: sky,
                 semanticsLabel: 'games'),
+          ]),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('profile-builder'),
+                onPressed: () => openAvatarBuilder(context),
+                icon: const Text('🎨', style: TextStyle(fontSize: 17)),
+                label: const Text('Avatar'),
+                style: FilledButton.styleFrom(
+                    backgroundColor: violet,
+                    padding: const EdgeInsets.symmetric(vertical: 14)),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const ValueKey('profile-shop'),
+                onPressed: () => openWardrobeShop(context),
+                icon: const Text('🛍️', style: TextStyle(fontSize: 17)),
+                label: const Text('Shop'),
+                style: OutlinedButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(vertical: 14)),
+              ),
+            ),
           ]),
           const SizedBox(height: 26),
           Row(children: [
@@ -497,43 +514,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                 prefixIcon:
                     Icon(Icons.format_quote, color: context.pal.fg(pink))),
           ),
-          const SizedBox(height: 20),
-          Wrap(
-            spacing: 12,
-            runSpacing: 12,
-            alignment: WrapAlignment.center,
-            children: palette
-                .map((hex) => Semantics(
-                      button: true,
-                      label: 'Avatar colour $hex',
-                      child: PressableScale(
-                        onTap: () => setState(() => color = hex),
-                        child: Container(
-                          width: 46,
-                          height: 46,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: hexColor(hex),
-                            border: Border.all(
-                                color: color == hex
-                                    ? context.pal.ink
-                                    : Colors.transparent,
-                                width: 3.5),
-                          ),
-                          child: color == hex
-                              ? const Icon(Icons.check,
-                                  color: Colors.black, size: 24)
-                              : null,
-                        ),
-                      ),
-                    ))
-                .toList(),
-          ),
           const SizedBox(height: 26),
           FilledButton.icon(
             onPressed: () async {
               await state.updateProfile(
-                  name.text.trim(), bio.text.trim(), color);
+                  name.text.trim(), bio.text.trim(), me.avatarColor);
               setState(() => saved = '✓');
             },
             icon: const Icon(Icons.check),

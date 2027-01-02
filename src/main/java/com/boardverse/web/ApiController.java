@@ -8,6 +8,7 @@ import com.boardverse.service.DmService;
 import com.boardverse.service.Dtos;
 import com.boardverse.service.RoomService;
 import com.boardverse.service.SocialService;
+import com.boardverse.service.WardrobeService;
 import com.boardverse.ws.PresenceService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -29,15 +30,18 @@ public class ApiController {
     private final AuthService auth;
     private final SocialService social;
     private final DmService dm;
+    private final WardrobeService wardrobe;
     private final GameRegistry registry;
     private final RoomService rooms;
     private final PresenceService presence;
 
     public ApiController(AuthService auth, SocialService social, DmService dm,
+                         WardrobeService wardrobe,
                          GameRegistry registry, RoomService rooms, PresenceService presence) {
         this.auth = auth;
         this.social = social;
         this.dm = dm;
+        this.wardrobe = wardrobe;
         this.registry = registry;
         this.rooms = rooms;
         this.presence = presence;
@@ -57,7 +61,29 @@ public class ApiController {
 
     @GetMapping("/me")
     public Map<String, Object> me(@RequestHeader(value = "Authorization", required = false) String header) {
-        return Dtos.user(auth.requireUser(header));
+        // First profile access claims the one-time starter coin grant.
+        return Dtos.userWithCoins(wardrobe.ensureStarterGrant(auth.requireUser(header)));
+    }
+
+    // ---------- avatar builder / wardrobe shop ----------
+    @GetMapping("/wardrobe")
+    public Map<String, Object> wardrobe(@RequestHeader(value = "Authorization", required = false) String header) {
+        return wardrobe.wardrobe(auth.requireUser(header));
+    }
+
+    @PostMapping("/wardrobe/buy")
+    public Map<String, Object> buy(@RequestHeader(value = "Authorization", required = false) String header,
+                                   @RequestBody Map<String, String> body) {
+        return wardrobe.buy(auth.requireUser(header), body.get("itemId"));
+    }
+
+    @PutMapping("/me/avatar")
+    public Map<String, Object> saveAvatar(@RequestHeader(value = "Authorization", required = false) String header,
+                                          @RequestBody Map<String, Object> body) {
+        Object avatar = body.get("avatar");
+        @SuppressWarnings("unchecked")
+        Map<String, ?> config = avatar instanceof Map ? (Map<String, ?>) avatar : body;
+        return wardrobe.saveAvatar(auth.requireUser(header), config);
     }
 
     @PutMapping("/me")
@@ -68,7 +94,8 @@ public class ApiController {
     }
 
     private Map<String, Object> authResponse(User user) {
-        return Map.of("token", auth.issueToken(user), "user", Dtos.user(user));
+        User fresh = wardrobe.ensureStarterGrant(user);
+        return Map.of("token", auth.issueToken(fresh), "user", Dtos.userWithCoins(fresh));
     }
 
     // ---------- games catalogue (auto-discovered plugins) ----------

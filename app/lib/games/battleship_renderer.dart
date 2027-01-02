@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../audio/audio_manager.dart';
@@ -11,9 +12,14 @@ import '../theme.dart';
 ///
 /// Placement is edited locally (the server only ever sees the final
 /// fleet): a random draft fleet is already afloat, 🎲 Shuffle re-rolls
-/// it instantly, tapping a ship selects it, tapping a cell moves the
-/// selected ship's bow there, ⟳ Rotate turns it in place (first pivot
-/// that fits), and Ready sends the full placement list. Battle shows
+/// it instantly, and Ready sends the full placement list. Ships move
+/// by dragging (a lifted ghost follows the finger, the cells under it
+/// tint green/red for fits/won't-fit, release snaps to the nearest
+/// cell, and an invalid drop animates back to where it started), by
+/// tapping a ship to pick it up then tapping water to place its bow,
+/// and rotate via ⟳ Rotate or a double-tap (first pivot that fits;
+/// a rotation that fits nowhere flashes red). The placement grid
+/// claims its gestures eagerly so a drag never fights page scroll. Battle shows
 /// the enemy grid big (tap to fire) over my own grid small (incoming
 /// shots). The enemy fleet is never in client state — only my shots'
 /// hit/miss results and sunk ships' outlines — so there is nothing
@@ -31,7 +37,13 @@ Widget battleshipRenderer(BuildContext context, Room room, String myUserId,
 
 const _size = 10;
 const _fleetLengths = [5, 4, 3, 3, 2];
-const _shipNames = ['Carrier', 'Battleship', 'Cruiser', 'Submarine', 'Destroyer'];
+const _shipNames = [
+  'Carrier',
+  'Battleship',
+  'Cruiser',
+  'Submarine',
+  'Destroyer'
+];
 
 class _Ship {
   final String name;
@@ -62,7 +74,7 @@ class _BattleshipBoard extends StatefulWidget {
 }
 
 class _BattleshipBoardState extends State<_BattleshipBoard>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   static const _impactMs = 320; // incoming shell flight before impact
 
   late final AnimationController _anim = AnimationController(
@@ -80,7 +92,8 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
 
   /// Seq of my optimistic shot still awaiting its server reveal.
   int? _awaitingSeq;
-  String? _animKind; // pending|miss|hit|sunk|incomingMiss|incomingHit|incomingSunk
+  String?
+      _animKind; // pending|miss|hit|sunk|incomingMiss|incomingHit|incomingSunk
   int? _animCell;
   bool _animOnEnemy = true;
   List<int> _animSunkCells = const [];
@@ -92,6 +105,58 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
   bool _dirty = false;
   String _serverFleetSig = '';
   String _phase = '';
+
+  // Pick-up / drag state. A lifted ship is held (tap water to place,
+  // drag it, double-tap or ⟳ to rotate); while dragging, a ghost hull
+  // follows the pointer and the candidate cells tint green/red. On
+  // release the ghost snaps to the candidate cell if it fits, else
+  // animates back to the origin — the fleet only changes once the
+  // snap lands, so an invalid drop never disturbs it.
+  int? _lifted;
+  int? _dragIndex;
+  _Ship? _dragOrigin;
+  Offset _grabOffset = Offset.zero; // pointer minus ship top-left
+  Offset? _dragPointer;
+  double _cellSize = 1;
+  int? _activePointer;
+  Offset _downPos = Offset.zero;
+  int? _downShip;
+  bool _dragging = false; // past touch slop, ghost live
+  Offset? _snapFrom;
+  Offset? _snapTo;
+  _Ship? _snapShip;
+  bool _snapValid = false;
+  List<int> _snapTintCells = const [];
+  Set<int> _flashCells = const {};
+  Timer? _flashTimer;
+  int? _lastTapShip;
+  Duration? _lastTapStamp;
+  bool _wasLiftedBeforeTap = false;
+
+  late final AnimationController _snap = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  )..addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) _finishSnap();
+    });
+
+  bool get _dragBusy => _dragIndex != null;
+
+  _Ship? get _dragCandidate {
+    final origin = _dragOrigin;
+    final pointer = _dragPointer;
+    if (origin == null || pointer == null) return null;
+    final topLeft = pointer - _grabOffset;
+    return origin.moved((topLeft.dy / _cellSize).round(),
+        (topLeft.dx / _cellSize).round(), origin.horizontal);
+  }
+
+  bool get _dragValid {
+    final candidate = _dragCandidate;
+    return candidate != null && _fits(candidate, ignoreIndex: _dragIndex);
+  }
+
+  Offset get _ghostTopLeft => (_dragPointer ?? Offset.zero) - _grabOffset;
 
   final math.Random _random = math.Random();
 
@@ -111,8 +176,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
             ..sort();
           final length = (ship['length'] as num?)?.toInt() ?? cells.length;
           final first = cells.isEmpty ? 0 : cells.first;
-          final horizontal =
-              cells.length < 2 || cells[1] == cells[0] + 1;
+          final horizontal = cells.length < 2 || cells[1] == cells[0] + 1;
           return _Ship(ship['name'] as String? ?? 'Ship', length,
               first ~/ _size, first % _size, horizontal);
         }()
@@ -135,6 +199,8 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
   @override
   void dispose() {
     _impactTimer?.cancel();
+    _flashTimer?.cancel();
+    _snap.dispose();
     AudioManager.instance.endAnimation('battleship-shot-$hashCode');
     _anim.dispose();
     super.dispose();
@@ -162,12 +228,16 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
         _localFleet = _parseFleet(room);
         _dirty = false;
         _selected = 0;
+        _resetInteraction();
       }
       _serverFleetSig = _fleetSig(room);
       _phase = phase;
       return;
     }
     _phase = phase;
+    if (phase != 'PLACEMENT' && (_lifted != null || _dragBusy)) {
+      _resetInteraction();
+    }
 
     // Placement: adopt a changed server draft only if I have not edited
     // locally (or already locked in) — my shuffle/rotate is mine.
@@ -179,6 +249,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
           _localFleet = _parseFleet(room);
           _dirty = false;
           _selected = 0;
+          _resetInteraction();
         }
       }
     }
@@ -238,7 +309,8 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
         _ => AudioEvent.shotSplash,
       };
 
-  void _startResult(Map lastShot, {required bool onEnemy, bool whooshFirst = false}) {
+  void _startResult(Map lastShot,
+      {required bool onEnemy, bool whooshFirst = false}) {
     final result = lastShot['result'] as String? ?? 'miss';
     _startAnim(result, (lastShot['cell'] as num).toInt(),
         onEnemy: onEnemy,
@@ -278,6 +350,45 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
     return true;
   }
 
+  void _resetInteraction() {
+    _lifted = null;
+    _dragIndex = null;
+    _dragOrigin = null;
+    _dragPointer = null;
+    _activePointer = null;
+    _downShip = null;
+    _dragging = false;
+    _snapFrom = null;
+    _snapTo = null;
+    _snapShip = null;
+    _snapTintCells = const [];
+    _flashCells = const {};
+    _flashTimer?.cancel();
+    _lastTapShip = null;
+    _lastTapStamp = null;
+    if (_snap.isAnimating) _snap.stop();
+  }
+
+  /// Cells of [ship] that lie inside the grid (a candidate hanging
+  /// off the edge tints only its visible part).
+  List<int> _visibleCells(_Ship ship) => [
+        for (var k = 0; k < ship.length; k++)
+          if ((ship.horizontal ? ship.row : ship.row + k) >= 0 &&
+              (ship.horizontal ? ship.row : ship.row + k) < _size &&
+              (ship.horizontal ? ship.col + k : ship.col) >= 0 &&
+              (ship.horizontal ? ship.col + k : ship.col) < _size)
+            (ship.horizontal ? ship.row : ship.row + k) * _size +
+                (ship.horizontal ? ship.col + k : ship.col)
+      ];
+
+  void _flash(Iterable<int> cells) {
+    _flashTimer?.cancel();
+    setState(() => _flashCells = cells.toSet());
+    _flashTimer = Timer(const Duration(milliseconds: 380), () {
+      if (mounted) setState(() => _flashCells = const {});
+    });
+  }
+
   void _shuffle() {
     final occupied = <int>{};
     final fleet = <_Ship>[];
@@ -285,10 +396,8 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
       final length = _fleetLengths[i];
       while (true) {
         final horizontal = _random.nextBool();
-        final row =
-            _random.nextInt(horizontal ? _size : _size - length + 1);
-        final col =
-            _random.nextInt(horizontal ? _size - length + 1 : _size);
+        final row = _random.nextInt(horizontal ? _size : _size - length + 1);
+        final col = _random.nextInt(horizontal ? _size - length + 1 : _size);
         final ship = _Ship(_shipNames[i], length, row, col, horizontal);
         if (ship.cells.any(occupied.contains)) continue;
         occupied.addAll(ship.cells);
@@ -300,16 +409,22 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
       _localFleet = fleet;
       _dirty = true;
       _selected = 0;
+      _lifted = null;
+      _lastTapShip = null;
+      _flashCells = const {};
     });
     AudioManager.instance.play(AudioEvent.buttonTap);
   }
 
-  void _rotate() {
-    if (_selected >= _localFleet.length) return;
-    final ship = _localFleet[_selected];
-    // Try pivots bow -> middle -> stern, clamping back inside the grid;
-    // first spot that fits without overlapping wins.
+  /// Rotate ship [index] in place: try pivots bow -> middle -> stern,
+  /// clamping back inside the grid; first spot that fits without
+  /// overlapping wins (adjacency is fine). Fits nowhere: flash the
+  /// attempted cells red and leave the ship exactly as it was.
+  bool _rotateShip(int index) {
+    if (index >= _localFleet.length) return false;
+    final ship = _localFleet[index];
     final pivots = [0, ship.length ~/ 2, ship.length - 1];
+    _Ship? attempted;
     for (final pivot in pivots) {
       final pivotCell = ship.cells[pivot];
       final pr = pivotCell ~/ _size, pc = pivotCell % _size;
@@ -318,24 +433,83 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
       row = row.clamp(0, ship.horizontal ? _size - ship.length : _size - 1);
       col = col.clamp(0, ship.horizontal ? _size - 1 : _size - ship.length);
       final turned = ship.moved(row, col, !ship.horizontal);
-      if (_fits(turned, ignoreIndex: _selected)) {
+      attempted ??= turned;
+      if (_fits(turned, ignoreIndex: index)) {
         setState(() {
-          _localFleet = [..._localFleet]..[_selected] = turned;
+          _localFleet = [..._localFleet]..[index] = turned;
           _dirty = true;
         });
         AudioManager.instance.play(AudioEvent.buttonTap);
-        return;
+        return true;
       }
+    }
+    _flash(_visibleCells(attempted!));
+    return false;
+  }
+
+  void _rotate() {
+    if (_dragBusy) return;
+    _rotateShip(_selected);
+  }
+
+  void _pickUp(int index) {
+    setState(() {
+      _selected = index;
+      _lifted = index;
+    });
+    AudioManager.instance.play(AudioEvent.buttonTap);
+  }
+
+  void _putDown(int index) {
+    setState(() {
+      _selected = index;
+      _lifted = null;
+    });
+    AudioManager.instance.play(AudioEvent.discPlace);
+  }
+
+  /// Tap on a placed ship: pick it up (or put it back down if already
+  /// held). A second tap within 350ms is a double-tap: rotate in
+  /// place, ending held only if it was held before the pair — so a
+  /// plain double-tap rotates and settles, while double-tapping a
+  /// held ship rotates it in hand.
+  void _shipTap(int index, Duration stamp) {
+    final isDouble = _lastTapShip == index &&
+        _lastTapStamp != null &&
+        stamp - _lastTapStamp! <= const Duration(milliseconds: 350);
+    if (isDouble) {
+      _lastTapShip = null;
+      _lastTapStamp = null;
+      setState(() => _selected = index);
+      _rotateShip(index);
+      setState(() => _lifted = _wasLiftedBeforeTap ? index : null);
+      return;
+    }
+    _wasLiftedBeforeTap = _lifted == index;
+    _lastTapShip = index;
+    _lastTapStamp = stamp;
+    if (_lifted == index) {
+      _putDown(index);
+    } else {
+      _pickUp(index);
     }
   }
 
-  void _placementTap(int cell) {
-    final shipIndex =
-        _localFleet.indexWhere((s) => s.cells.contains(cell));
-    if (shipIndex >= 0) {
-      setState(() => _selected = shipIndex);
-      return;
+  void _pipTap(int index) {
+    _lastTapShip = null;
+    _lastTapStamp = null;
+    if (_lifted == index) {
+      _putDown(index);
+    } else {
+      _pickUp(index);
     }
+  }
+
+  /// Tap on water: place the held (or merely selected) ship's bow
+  /// there. Won't fit: flash the attempted cells, ship stays held.
+  void _waterTap(int cell) {
+    _lastTapShip = null;
+    _lastTapStamp = null;
     if (_selected >= _localFleet.length) return;
     final ship = _localFleet[_selected];
     final moved = ship.moved(cell ~/ _size, cell % _size, ship.horizontal);
@@ -343,13 +517,145 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
       setState(() {
         _localFleet = [..._localFleet]..[_selected] = moved;
         _dirty = true;
+        _lifted = null;
+      });
+      AudioManager.instance.play(AudioEvent.discPlace);
+    } else {
+      final visible = _visibleCells(moved);
+      _flash(visible.isEmpty ? [cell] : visible);
+    }
+  }
+
+  // Raw pointer handling on the placement grid (touch + mouse alike).
+  // The grid claims gestures eagerly (see _placementGrid), so these
+  // events are the whole story: a press that stays within slop is a
+  // tap, a press on a ship that moves becomes a drag.
+  int? _cellAt(Offset pos, double cellSize) {
+    final col = (pos.dx / cellSize).floor();
+    final row = (pos.dy / cellSize).floor();
+    if (row < 0 || row >= _size || col < 0 || col >= _size) return null;
+    return row * _size + col;
+  }
+
+  void _pointerDown(PointerDownEvent event, double cellSize) {
+    if (_activePointer != null || _snapFrom != null) return;
+    _activePointer = event.pointer;
+    _cellSize = cellSize;
+    _downPos = event.localPosition;
+    _dragging = false;
+    final cell = _cellAt(event.localPosition, cellSize);
+    final index = cell == null
+        ? -1
+        : _localFleet.indexWhere((s) => s.cells.contains(cell));
+    _downShip = index >= 0 ? index : null;
+    if (_downShip != null && _selected != _downShip) {
+      setState(() => _selected = _downShip!);
+    }
+  }
+
+  void _pointerMove(PointerMoveEvent event) {
+    if (event.pointer != _activePointer) return;
+    if (!_dragging) {
+      final index = _downShip;
+      if (index == null) return;
+      if ((event.localPosition - _downPos).distance < 10) return;
+      final ship = _localFleet[index];
+      setState(() {
+        _dragIndex = index;
+        _dragOrigin = ship;
+        _selected = index;
+        _lifted = index;
+        _grabOffset =
+            _downPos - Offset(ship.col * _cellSize, ship.row * _cellSize);
+        _dragPointer = event.localPosition;
+        _dragging = true;
+        _flashCells = const {};
+        _lastTapShip = null;
+        _lastTapStamp = null;
       });
       AudioManager.instance.play(AudioEvent.buttonTap);
+      return;
     }
+    setState(() => _dragPointer = event.localPosition);
+  }
+
+  void _pointerUp(PointerUpEvent event) {
+    if (event.pointer != _activePointer) return;
+    _activePointer = null;
+    if (_dragging) {
+      _endDrag();
+      return;
+    }
+    _downShip = null;
+    final cell = _cellAt(event.localPosition, _cellSize);
+    if (cell == null) return;
+    final index = _localFleet.indexWhere((s) => s.cells.contains(cell));
+    if (index >= 0) {
+      _shipTap(index, event.timeStamp);
+    } else {
+      _waterTap(cell);
+    }
+  }
+
+  void _pointerCancel(PointerCancelEvent event) {
+    if (event.pointer != _activePointer) return;
+    _activePointer = null;
+    if (_dragging) {
+      _endDrag(cancelled: true);
+    } else {
+      _downShip = null;
+    }
+  }
+
+  void _endDrag({bool cancelled = false}) {
+    final candidate = _dragCandidate;
+    final origin = _dragOrigin;
+    if (candidate == null || origin == null) {
+      setState(_resetInteraction);
+      return;
+    }
+    final valid = !cancelled && _fits(candidate, ignoreIndex: _dragIndex);
+    final target = valid ? candidate : origin;
+    setState(() {
+      _dragging = false;
+      _snapFrom = _ghostTopLeft;
+      _snapTo = Offset(target.col * _cellSize, target.row * _cellSize);
+      _snapShip = target;
+      _snapValid = valid;
+      _snapTintCells = _visibleCells(candidate);
+    });
+    _snap.duration = Duration(milliseconds: valid ? 90 : 220);
+    _snap.forward(from: 0);
+  }
+
+  void _finishSnap() {
+    final target = _snapShip;
+    final index = _dragIndex;
+    if (target == null || index == null) return;
+    final valid = _snapValid;
+    setState(() {
+      if (valid) {
+        _localFleet = [..._localFleet]..[index] = target;
+        _dirty = true;
+      }
+      _selected = index;
+      _lifted = null;
+      _dragIndex = null;
+      _dragOrigin = null;
+      _dragPointer = null;
+      _downShip = null;
+      _snapFrom = null;
+      _snapTo = null;
+      _snapShip = null;
+      _snapTintCells = const [];
+    });
+    AudioManager.instance
+        .play(valid ? AudioEvent.discPlace : AudioEvent.buttonTap);
   }
 
   void _ready() {
     AudioManager.instance.play(AudioEvent.submitPop);
+    setState(() => _lifted = null);
     widget.sendMove({
       'action': 'place',
       'placements': [
@@ -378,9 +684,8 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
     final turnSeat = (state['turn'] as num?)?.toInt() ?? 0;
     final afloat = _intList(state['shipsAfloat']);
     int afloatOf(int seat) => seat < afloat.length ? afloat[seat] : 5;
-    final ready = ((state['ready'] as List?) ?? const [])
-        .map((e) => e == true)
-        .toList();
+    final ready =
+        ((state['ready'] as List?) ?? const []).map((e) => e == true).toList();
     bool readyOf(int seat) => seat < ready.length && ready[seat];
 
     return LayoutBuilder(builder: (context, constraints) {
@@ -391,12 +696,14 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
           Row(children: [
             Expanded(
                 child: _identityChip(leftSeat, afloatOf(leftSeat),
-                    active: phase == 'BATTLE' && !finished && turnSeat == leftSeat,
+                    active:
+                        phase == 'BATTLE' && !finished && turnSeat == leftSeat,
                     ready: phase == 'PLACEMENT' && readyOf(leftSeat))),
             const SizedBox(width: 8),
             Expanded(
                 child: _identityChip(rightSeat, afloatOf(rightSeat),
-                    active: phase == 'BATTLE' && !finished && turnSeat == rightSeat,
+                    active:
+                        phase == 'BATTLE' && !finished && turnSeat == rightSeat,
                     ready: phase == 'PLACEMENT' && readyOf(rightSeat))),
           ]),
           const SizedBox(height: 8),
@@ -432,7 +739,8 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
       ),
       child: Row(children: [
         if (seatInfo != null)
-          avatar(seatInfo.displayName, seatInfo.avatarColor, radius: 13),
+          avatar(seatInfo.displayName, seatInfo.avatarColor,
+              radius: 13, config: seatInfo.avatar),
         const SizedBox(width: 7),
         Expanded(
           child: Text(
@@ -491,13 +799,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
     final myReady = state['myReady'] == true;
     final opponentReady = state['opponentReady'] == true;
     final editable = !myReady && _mySeat >= 0 && _localFleet.isNotEmpty;
-
-    final shipAt = <int, int>{};
-    for (var i = 0; i < _localFleet.length; i++) {
-      for (final cell in _localFleet[i].cells) {
-        shipAt[cell] = i;
-      }
-    }
+    final controlsEnabled = editable && !_dragBusy;
 
     return Column(children: [
       // Ship selector pips: fixed height, tap to select.
@@ -511,11 +813,12 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
                 padding: const EdgeInsets.symmetric(horizontal: 3),
                 child: GestureDetector(
                   key: Key('battleship-ship-pip-$i'),
-                  onTap: editable ? () => setState(() => _selected = i) : null,
+                  onTap: controlsEnabled ? () => _pipTap(i) : null,
                   child: Semantics(
                     button: true,
                     selected: i == _selected,
-                    label: '${_localFleet[i].name} length ${_localFleet[i].length}',
+                    label:
+                        '${_localFleet[i].name} length ${_localFleet[i].length}',
                     child: Container(
                       height: 30,
                       padding: const EdgeInsets.symmetric(horizontal: 7),
@@ -529,7 +832,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
                           color: i == _selected
                               ? context.pal.fg(ocean)
                               : context.pal.border,
-                          width: 1.6,
+                          width: i == _lifted ? 2.6 : 1.6,
                         ),
                       ),
                       child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -554,25 +857,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
         ),
       ),
       const SizedBox(height: 6),
-      Center(
-        child: _grid(
-          size: gridSize,
-          keyPrefix: 'battleship-place',
-          cellBuilder: (cell) {
-            final shipIndex = shipAt[cell];
-            return _cellContent(
-              keyPrefix: 'battleship-place',
-              ship: shipIndex == null ? null : _localFleet[shipIndex],
-              cell: cell,
-              selected: shipIndex != null && shipIndex == _selected,
-              damaged: false,
-              sunk: false,
-              shotResult: null,
-            );
-          },
-          onTapCell: editable ? _placementTap : null,
-        ),
-      ),
+      Center(child: _placementGrid(gridSize, editable)),
       const SizedBox(height: 8),
       SizedBox(
         height: 48,
@@ -580,7 +865,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
           Expanded(
             child: OutlinedButton.icon(
               key: const Key('battleship-shuffle'),
-              onPressed: editable ? _shuffle : null,
+              onPressed: controlsEnabled ? _shuffle : null,
               icon: const Text('🎲', style: TextStyle(fontSize: 17)),
               label: const Text('Shuffle'),
             ),
@@ -589,7 +874,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
           Expanded(
             child: OutlinedButton.icon(
               key: const Key('battleship-rotate'),
-              onPressed: editable ? _rotate : null,
+              onPressed: controlsEnabled ? _rotate : null,
               icon: const Icon(Icons.rotate_right, size: 20),
               label: const Text('Rotate'),
             ),
@@ -598,7 +883,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
           Expanded(
             child: FilledButton.icon(
               key: const Key('battleship-ready'),
-              onPressed: editable ? _ready : null,
+              onPressed: controlsEnabled ? _ready : null,
               icon: Icon(myReady ? Icons.check_circle : Icons.anchor, size: 20),
               label: Text(myReady ? 'Ready' : 'Ready!'),
             ),
@@ -609,10 +894,260 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
       _status(
         myReady
             ? (opponentReady ? '⚔️ Battle stations!' : '✓ Ready — waiting…')
-            : 'Tap a ship, tap water to move it',
-        highlight: myReady,
+            : _dragBusy
+                ? ((_snapFrom != null ? _snapValid : _dragValid)
+                    ? 'Release to drop'
+                    : "✕ Won't fit there")
+                : _lifted != null
+                    ? 'Tap water to place · double-tap rotates'
+                    : 'Drag a ship · double-tap to rotate',
+        highlight: myReady || _lifted != null || _dragBusy,
       ),
     ]);
+  }
+
+  /// Placement grid with drag-and-drop. Geometry is exact (inner
+  /// width / 10 per cell) so the ghost, candidate tint and snap all
+  /// line up with the cells. While editable the grid claims every
+  /// gesture eagerly — a drag starting here never scrolls the page —
+  /// and raw pointer events drive tap / double-tap / drag for touch
+  /// and mouse alike. Locked (ready / spectating) it claims nothing
+  /// and the page scrolls over it as usual.
+  Widget _placementGrid(double gridSize, bool editable) {
+    final light = context.pal.light;
+    final inner = gridSize - 10;
+    final cell = inner / _size;
+    final shipAt = <int, int>{};
+    for (var i = 0; i < _localFleet.length; i++) {
+      for (final c in _localFleet[i].cells) {
+        shipAt[c] = i;
+      }
+    }
+    // Candidate tint while dragging/snapping, red flash otherwise.
+    final tintCells = _snapFrom != null
+        ? _snapTintCells
+        : _dragging
+            ? _visibleCells(_dragCandidate!)
+            : _flashCells.toList();
+    final tintValid = _snapFrom != null ? _snapValid : _dragging && _dragValid;
+    final tintKey = _dragBusy ? 'battleship-drag-tint' : 'battleship-flash';
+    final tintColor = tintValid ? const Color(0xFF2FD35F) : danger;
+    final origin = _dragOrigin;
+
+    return Container(
+      width: gridSize,
+      height: gridSize,
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: light
+              ? const [Color(0xFF7ED6F2), Color(0xFF2FA8D8)]
+              : const [Color(0xFF0B3D66), Color(0xFF062544)],
+        ),
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+            color: ocean.withValues(alpha: light ? 0.65 : 0.45), width: 1.6),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: light ? 0.16 : 0.45),
+            blurRadius: 14,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: MouseRegion(
+        cursor: !editable
+            ? SystemMouseCursors.basic
+            : _dragging
+                ? SystemMouseCursors.grabbing
+                : SystemMouseCursors.grab,
+        child: RawGestureDetector(
+          gestures: editable
+              ? <Type, GestureRecognizerFactory>{
+                  EagerGestureRecognizer: GestureRecognizerFactoryWithHandlers<
+                      EagerGestureRecognizer>(
+                    () => EagerGestureRecognizer(),
+                    (_) {},
+                  ),
+                }
+              : const <Type, GestureRecognizerFactory>{},
+          child: Listener(
+            behavior: HitTestBehavior.opaque,
+            onPointerDown:
+                editable ? (event) => _pointerDown(event, cell) : null,
+            onPointerMove: editable ? _pointerMove : null,
+            onPointerUp: editable ? _pointerUp : null,
+            onPointerCancel: editable ? _pointerCancel : null,
+            child: SizedBox(
+              width: inner,
+              height: inner,
+              child: Stack(clipBehavior: Clip.none, children: [
+                for (var c = 0; c < _size * _size; c++)
+                  Positioned(
+                    left: (c % _size) * cell,
+                    top: (c ~/ _size) * cell,
+                    width: cell,
+                    height: cell,
+                    child: Container(
+                      key: Key('battleship-place-cell-$c'),
+                      margin: const EdgeInsets.all(0.5),
+                      decoration: BoxDecoration(
+                        color: ((c ~/ _size + c % _size).isEven
+                                ? Colors.white
+                                : Colors.black)
+                            .withValues(alpha: light ? 0.13 : 0.07),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: Builder(builder: (context) {
+                        final shipIndex = shipAt[c];
+                        final content = _cellContent(
+                          keyPrefix: 'battleship-place',
+                          ship:
+                              shipIndex == null ? null : _localFleet[shipIndex],
+                          cell: c,
+                          selected: shipIndex != null && shipIndex == _selected,
+                          damaged: false,
+                          sunk: false,
+                          shotResult: null,
+                        );
+                        // Held/dragged ship: origin fades under its
+                        // lifted hull, showing where it came from.
+                        final dimmed = shipIndex != null &&
+                            (shipIndex == _lifted || shipIndex == _dragIndex);
+                        return dimmed
+                            ? Opacity(opacity: 0.25, child: content)
+                            : content;
+                      }),
+                    ),
+                  ),
+                for (final c in tintCells)
+                  Positioned(
+                    left: (c % _size) * cell,
+                    top: (c ~/ _size) * cell,
+                    width: cell,
+                    height: cell,
+                    child: IgnorePointer(
+                      child: Container(
+                        key: Key('$tintKey-$c'),
+                        margin: const EdgeInsets.all(0.5),
+                        decoration: BoxDecoration(
+                          color: tintColor.withValues(alpha: 0.48),
+                          borderRadius: BorderRadius.circular(4),
+                          border: Border.all(
+                              color: tintColor.withValues(alpha: 0.9),
+                              width: 1.5),
+                        ),
+                      ),
+                    ),
+                  ),
+                if (_lifted != null &&
+                    !_dragBusy &&
+                    _lifted! < _localFleet.length)
+                  Positioned(
+                    left: _localFleet[_lifted!].col * cell,
+                    top: _localFleet[_lifted!].row * cell - 3,
+                    child: IgnorePointer(
+                      child: _shipHull(_localFleet[_lifted!], cell,
+                          key: const Key('battleship-lifted-ship')),
+                    ),
+                  ),
+                if (_dragBusy && origin != null)
+                  Positioned(
+                    left: _snapFrom?.dx ?? _ghostTopLeft.dx,
+                    top: (_snapFrom?.dy ?? _ghostTopLeft.dy) - 4,
+                    child: IgnorePointer(
+                      child: AnimatedBuilder(
+                        animation: _snap,
+                        builder: (context, child) => Transform.translate(
+                          offset: _snapFrom == null
+                              ? Offset.zero
+                              : Offset.lerp(Offset.zero, _snapTo! - _snapFrom!,
+                                  Curves.easeOut.transform(_snap.value))!,
+                          child: child,
+                        ),
+                        child: _shipHull(origin, cell,
+                            key: const Key('battleship-drag-ghost'),
+                            ghost: true,
+                            valid: _snapFrom != null ? _snapValid : _dragValid),
+                      ),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Continuous hull for a held/dragged ship: gold, raised on a
+  /// shadow, slightly scaled up. The drag ghost is semi-transparent
+  /// with a green/red rim matching the candidate tint.
+  Widget _shipHull(_Ship ship, double cell,
+      {required Key key, bool ghost = false, bool valid = true}) {
+    final width = (ship.horizontal ? ship.length : 1) * cell;
+    final height = (ship.horizontal ? 1 : ship.length) * cell;
+    return Semantics(
+      label: '${ship.name}${ghost ? ' dragging' : ' lifted'}',
+      child: Opacity(
+        opacity: ghost ? 0.85 : 0.97,
+        child: Transform.scale(
+          scale: ghost ? 1.05 : 1.03,
+          child: SizedBox(
+            key: key,
+            width: width,
+            height: height,
+            child: Padding(
+              padding: const EdgeInsets.all(3),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: ship.horizontal
+                        ? Alignment.topCenter
+                        : Alignment.centerLeft,
+                    end: ship.horizontal
+                        ? Alignment.bottomCenter
+                        : Alignment.centerRight,
+                    colors: const [Color(0xFFFFD23F), Color(0xFFE8A100)],
+                  ),
+                  borderRadius: BorderRadius.circular(cell * 0.34),
+                  border: Border.all(
+                    color: ghost
+                        ? (valid ? const Color(0xFF2FD35F) : danger)
+                        : Colors.white,
+                    width: 2,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.4),
+                      blurRadius: 10,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Flex(
+                  direction: ship.horizontal ? Axis.horizontal : Axis.vertical,
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    for (var k = 0; k < ship.length; k++)
+                      Container(
+                        width: 5,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Colors.black.withValues(alpha: 0.30),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   // ---------- battle UI ----------
@@ -647,10 +1182,11 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
     final enemyStatus = _shipStatus(state['enemyShipStatus']);
     final myStatus = _shipStatus(state['myShipStatus']);
 
-    final botThinking =
-        room.seats.any((s) => s.bot && s.id != widget.myUserId);
+    final botThinking = room.seats.any((s) => s.bot && s.id != widget.myUserId);
     final status = finished
-        ? (room.winnerId == widget.myUserId ? '🏆 Fleet destroyed!' : '💀 Fleet sunk')
+        ? (room.winnerId == widget.myUserId
+            ? '🏆 Fleet destroyed!'
+            : '💀 Fleet sunk')
         : myTurn
             ? '🎯 Your shot'
             : (botThinking ? '🤖 aiming…' : 'Waiting…');
@@ -710,8 +1246,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
                 ship: ship,
                 cell: cell,
                 selected: false,
-                damaged: ship != null &&
-                    (result == 'hit' || result == 'sunk'),
+                damaged: ship != null && (result == 'hit' || result == 'sunk'),
                 sunk: ship != null && mySunkShips.contains(ship.name),
                 shotResult: ship == null ? result : null,
                 small: true,
@@ -748,8 +1283,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
                           ),
                         ),
                       ),
-                      _fleetPip(myStatus[i],
-                          key: Key('battleship-own-pip-$i')),
+                      _fleetPip(myStatus[i], key: Key('battleship-own-pip-$i')),
                     ]),
                   ),
               ],
@@ -774,9 +1308,12 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
       final cells = _intList(ship['cells'])..sort();
       if (!cells.contains(cell)) continue;
       final horizontal = cells.length < 2 || cells[1] == cells[0] + 1;
-      return _Ship(ship['name'] as String? ?? 'Ship',
+      return _Ship(
+          ship['name'] as String? ?? 'Ship',
           (ship['length'] as num?)?.toInt() ?? cells.length,
-          cells.first ~/ _size, cells.first % _size, horizontal);
+          cells.first ~/ _size,
+          cells.first % _size,
+          horizontal);
     }
     return null;
   }
@@ -801,9 +1338,7 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
                 height: 13,
                 margin: const EdgeInsets.symmetric(horizontal: 1),
                 decoration: BoxDecoration(
-                  color: sunk
-                      ? const Color(0xFF8E3B3B)
-                      : context.pal.fg(ocean),
+                  color: sunk ? const Color(0xFF8E3B3B) : context.pal.fg(ocean),
                   borderRadius: BorderRadius.circular(2.5),
                 ),
               ),
@@ -931,8 +1466,11 @@ class _BattleshipBoardState extends State<_BattleshipBoard>
                   inset, isBow ? inset : 0, inset, isStern ? inset : 0),
           decoration: BoxDecoration(
             gradient: LinearGradient(
-              begin: ship.horizontal ? Alignment.topCenter : Alignment.centerLeft,
-              end: ship.horizontal ? Alignment.bottomCenter : Alignment.centerRight,
+              begin:
+                  ship.horizontal ? Alignment.topCenter : Alignment.centerLeft,
+              end: ship.horizontal
+                  ? Alignment.bottomCenter
+                  : Alignment.centerRight,
               colors: sunk
                   ? const [Color(0xFF6E3434), Color(0xFF3D1D1D)]
                   : selected
@@ -1040,7 +1578,8 @@ class _ShotPainter extends CustomPainter {
     final centre = Offset(
         (cell % _size + 0.5) * cellSize, (cell ~/ _size + 0.5) * cellSize);
     final incoming = kind.startsWith('incoming');
-    final result = incoming ? kind.substring('incoming'.length).toLowerCase() : kind;
+    final result =
+        incoming ? kind.substring('incoming'.length).toLowerCase() : kind;
 
     if (kind == 'pending') {
       _ripple(canvas, centre, cellSize, progress, gold);
@@ -1055,14 +1594,14 @@ class _ShotPainter extends CustomPainter {
         final pos = Offset.lerp(from, centre, t)!;
         // Trail + shell head + target crosshair.
         canvas.drawLine(
-            Offset.lerp(from, pos, 0.55)!, pos,
+            Offset.lerp(from, pos, 0.55)!,
+            pos,
             Paint()
               ..color = gold.withValues(alpha: 0.55)
               ..strokeWidth = 3
               ..strokeCap = StrokeCap.round);
         canvas.drawCircle(pos, cellSize * 0.13, Paint()..color = gold);
-        canvas.drawCircle(
-            pos, cellSize * 0.07, Paint()..color = Colors.white);
+        canvas.drawCircle(pos, cellSize * 0.07, Paint()..color = Colors.white);
         _crosshair(canvas, centre, cellSize * 0.36, danger);
         return;
       }
@@ -1073,8 +1612,8 @@ class _ShotPainter extends CustomPainter {
     _result(canvas, centre, cellSize, progress, result);
   }
 
-  void _result(Canvas canvas, Offset centre, double cellSize, double t,
-      String result) {
+  void _result(
+      Canvas canvas, Offset centre, double cellSize, double t, String result) {
     switch (result) {
       case 'miss':
         _ripple(canvas, centre, cellSize, t, Colors.white);
@@ -1083,14 +1622,16 @@ class _ShotPainter extends CustomPainter {
           final angle = i / 7 * math.pi * 2 + 0.4;
           final dist = cellSize * 0.55 * Curves.easeOut.transform(t);
           final drop = centre +
-              Offset(math.cos(angle) * dist,
-                  math.sin(angle) * dist * 0.7 - cellSize * 0.3 * math.sin(math.pi * t));
+              Offset(
+                  math.cos(angle) * dist,
+                  math.sin(angle) * dist * 0.7 -
+                      cellSize * 0.3 * math.sin(math.pi * t));
           canvas.drawCircle(
               drop,
               cellSize * 0.07 * (1 - t * 0.5),
               Paint()
-                ..color = const Color(0xFFBDEBFF)
-                    .withValues(alpha: 0.95 * (1 - t)));
+                ..color =
+                    const Color(0xFFBDEBFF).withValues(alpha: 0.95 * (1 - t)));
         }
       case 'hit':
         _explosion(canvas, centre, cellSize, t, scale: 1);
@@ -1123,8 +1664,8 @@ class _ShotPainter extends CustomPainter {
     }
   }
 
-  void _ripple(Canvas canvas, Offset centre, double cellSize, double t,
-      Color color) {
+  void _ripple(
+      Canvas canvas, Offset centre, double cellSize, double t, Color color) {
     for (var i = 0; i < 3; i++) {
       final local = ((t - i * 0.18) / 0.64).clamp(0.0, 1.0);
       if (local <= 0) continue;
@@ -1145,7 +1686,12 @@ class _ShotPainter extends CustomPainter {
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round;
     canvas.drawCircle(centre, r, paint);
-    for (final d in const [Offset(1, 0), Offset(-1, 0), Offset(0, 1), Offset(0, -1)]) {
+    for (final d in const [
+      Offset(1, 0),
+      Offset(-1, 0),
+      Offset(0, 1),
+      Offset(0, -1)
+    ]) {
       canvas.drawLine(centre + d * (r + 2), centre + d * (r + 7), paint);
     }
   }
@@ -1161,8 +1707,7 @@ class _ShotPainter extends CustomPainter {
       for (var k = 0; k < 16; k++) {
         final angle = rotation + k * math.pi / 8;
         final r = k.isEven ? o : i;
-        final point =
-            centre + Offset(math.cos(angle) * r, math.sin(angle) * r);
+        final point = centre + Offset(math.cos(angle) * r, math.sin(angle) * r);
         if (k == 0) {
           path.moveTo(point.dx, point.dy);
         } else {
@@ -1176,10 +1721,8 @@ class _ShotPainter extends CustomPainter {
         star(outer, inner, 0.2),
         Paint()
           ..color = const Color(0xFFFF7A1A).withValues(alpha: 0.95 * fade));
-    canvas.drawPath(
-        star(outer * 0.66, inner * 0.66, 0.55),
-        Paint()
-          ..color = gold.withValues(alpha: 0.95 * fade));
+    canvas.drawPath(star(outer * 0.66, inner * 0.66, 0.55),
+        Paint()..color = gold.withValues(alpha: 0.95 * fade));
     canvas.drawCircle(centre, cellSize * 0.2 * scale * grow,
         Paint()..color = Colors.white.withValues(alpha: fade));
     // Sparks.

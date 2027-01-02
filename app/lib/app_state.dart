@@ -307,6 +307,9 @@ class AppState extends ChangeNotifier {
     dmConversations.clear();
     dmUnread = {};
     openDmUserId = null;
+    wardrobeItems = [];
+    ownedItemIds = {};
+    wardrobeLoaded = false;
     wsConnected = false;
     notifyListeners();
   }
@@ -425,6 +428,13 @@ class AppState extends ChangeNotifier {
           if (prev?.code != room.code) chat.clear();
           currentRoom = room;
           _endEntering();
+          if (prev != null &&
+              prev.code == room.code &&
+              prev.isPlaying &&
+              room.isFinished) {
+            // Match rewards (points + coins) just landed server-side.
+            refreshMe().catchError((_) {});
+          }
           _roomSounds(prev, room, wasEntering: wasEntering);
           // Server state supersedes any optimistic move: confirmation,
           // bot reply and divergence all land here with no flicker back.
@@ -450,6 +460,9 @@ class AppState extends ChangeNotifier {
           chat.add(ChatMessage(from['displayName'] as String? ?? '?', text,
               fromId: '${from['id']}',
               avatarColor: from['avatarColor'] as String? ?? '#B4FF39',
+              avatar: from['avatar'] == null
+                  ? null
+                  : AvatarConfig.fromJson(from['avatar']),
               at: at));
           if ('${from['id']}' != me?.id) {
             AudioManager.instance.play(AudioEvent.messagePop,
@@ -673,7 +686,10 @@ class AppState extends ChangeNotifier {
     // Optimistic echo so the message never silently vanishes; the server
     // echo flips `pending` off. While offline it queues for reconnect.
     chat.add(ChatMessage(me!.displayName, trimmed,
-        fromId: me!.id, avatarColor: me!.avatarColor, pending: true));
+        fromId: me!.id,
+        avatarColor: me!.avatarColor,
+        avatar: me!.avatar,
+        pending: true));
     if (!wsConnected ||
         !_send({'type': 'CHAT', 'code': currentRoom!.code, 'text': trimmed})) {
       _pendingChat.add(trimmed);
@@ -773,6 +789,59 @@ class AppState extends ChangeNotifier {
       'bio': bio,
       'avatarColor': avatarColor,
     });
+    me = User.fromJson(Map<String, dynamic>.from(data as Map));
+    _persistSession();
+    notifyListeners();
+  }
+
+  // ---------- avatar builder / wardrobe shop ----------
+  List<WardrobeItem> wardrobeItems = [];
+  Set<String> ownedItemIds = {};
+  bool wardrobeLoaded = false;
+
+  bool ownsItem(WardrobeItem item) =>
+      item.free || ownedItemIds.contains(item.id);
+
+  /// Catalogue + owned + balance from the server (prices are server-side).
+  Future<void> refreshWardrobe() async {
+    final data = Map<String, dynamic>.from(await api.get('/api/wardrobe'));
+    wardrobeItems = ((data['items'] as List?) ?? [])
+        .map((e) => WardrobeItem.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+    ownedItemIds = ((data['owned'] as List?) ?? []).map((e) => '$e').toSet();
+    wardrobeLoaded = true;
+    _applyCoins(data['coins']);
+    notifyListeners();
+  }
+
+  void _applyCoins(dynamic coins) {
+    if (coins is num && me != null && me!.coins != coins.toInt()) {
+      me = User.fromJson({...me!.toJson(), 'coins': coins.toInt()});
+      _persistSession();
+    }
+  }
+
+  /// Buy an item; server validates balance/ownership and returns the new
+  /// balance + owned set. Throws ApiException with a friendly message.
+  Future<void> buyItem(String itemId) async {
+    final data = Map<String, dynamic>.from(
+        await api.post('/api/wardrobe/buy', {'itemId': itemId}));
+    ownedItemIds = ((data['owned'] as List?) ?? []).map((e) => '$e').toSet();
+    _applyCoins(data['coins']);
+    notifyListeners();
+  }
+
+  /// Save the equipped look; server rejects unowned premium items.
+  Future<void> saveAvatar(AvatarConfig config) async {
+    final data = await api.put('/api/me/avatar', {'avatar': config.toJson()});
+    me = User.fromJson(Map<String, dynamic>.from(data as Map));
+    _persistSession();
+    notifyListeners();
+  }
+
+  /// Re-fetch own profile (balance/points after a match, starter grant).
+  Future<void> refreshMe() async {
+    final data = await api.get('/api/me');
     me = User.fromJson(Map<String, dynamic>.from(data as Map));
     _persistSession();
     notifyListeners();

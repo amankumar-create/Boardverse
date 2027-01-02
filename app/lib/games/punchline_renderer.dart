@@ -423,12 +423,13 @@ class _PunchlineViewState extends State<_PunchlineView> {
                     'id': seat.id,
                     'displayName': seat.displayName,
                     'avatarColor': seat.avatarColor,
+                    if (seat.avatar != null) 'avatar': seat.avatar!.toJson(),
                   }),
                   radius: 15,
                 )
               else
                 avatar(seat?.displayName ?? '?', seat?.avatarColor ?? '#B4FF39',
-                    radius: 15),
+                    radius: 15, config: seat?.avatar),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(seat?.displayName ?? '${r['authorId']}',

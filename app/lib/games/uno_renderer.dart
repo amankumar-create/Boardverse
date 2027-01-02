@@ -993,7 +993,10 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
       mainAxisSize: MainAxisSize.min,
       children: [
         _turnRing(
-            active, avatar(seat.displayName, seat.avatarColor, radius: 15), 15),
+            active,
+            avatar(seat.displayName, seat.avatarColor,
+                radius: 15, config: seat.avatar),
+            15),
         const SizedBox(width: 5),
         Flexible(
           child: Text(seat.displayName,
@@ -1016,7 +1019,10 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
           alignEnd ? CrossAxisAlignment.end : CrossAxisAlignment.start,
       children: [
         _turnRing(
-            active, avatar(seat.displayName, seat.avatarColor, radius: 15), 15),
+            active,
+            avatar(seat.displayName, seat.avatarColor,
+                radius: 15, config: seat.avatar),
+            15),
         SizedBox(
           width: 58,
           child: Text(seat.displayName,
@@ -1350,7 +1356,7 @@ class _UnoViewState extends State<_UnoView> with TickerProviderStateMixin {
                     showPill,
                     avatar(
                         me?.displayName ?? 'You', me?.avatarColor ?? '#B4FF39',
-                        radius: 13),
+                        radius: 13, config: me?.avatar),
                     13),
                 const SizedBox(width: 6),
                 Text(me?.displayName ?? 'You',

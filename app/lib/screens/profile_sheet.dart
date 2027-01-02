@@ -32,7 +32,8 @@ class UserAvatar extends StatelessWidget {
     return InkWell(
       onTap: () => openProfile(context, user.id, seed: user),
       customBorder: const CircleBorder(),
-      child: avatar(user.displayName, user.avatarColor, radius: radius),
+      child: avatar(user.displayName, user.avatarColor,
+          radius: radius, config: user.avatar),
     );
   }
 }
@@ -139,7 +140,8 @@ class _ProfileSheetState extends State<ProfileSheet> {
                   const SizedBox(height: 18),
                   Row(children: [
                     Stack(children: [
-                      avatar(user.displayName, user.avatarColor, radius: 38),
+                      avatar(user.displayName, user.avatarColor,
+                          radius: 38, config: user.avatar),
                       Positioned(
                         right: 1,
                         bottom: 1,
@@ -245,6 +247,10 @@ class _ProfileSheetState extends State<ProfileSheet> {
                             value: '${user.gamesPlayed}',
                             color: sky,
                             semanticsLabel: 'games'),
+                        if (isSelf) ...[
+                          const SizedBox(width: 10),
+                          CoinPill(coins: state.me!.coins),
+                        ],
                       ],
                     ),
                     const SizedBox(height: 18),

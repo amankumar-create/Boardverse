@@ -2,6 +2,11 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import 'models.dart';
+import 'widgets/avatar_view.dart';
+
+export 'widgets/avatar_view.dart' show AvatarView, CoinPill;
+
 /// BoardVerse playful candy theme, in two bases: black (default) and a
 /// warm whitish light base. Candy accents are shared; on the light base
 /// they are deepened when used as text/icons ([Palette.fg]) so lime/gold/
@@ -230,7 +235,28 @@ Color hexColor(String hex) {
   return Color(int.parse('FF$cleaned', radix: 16));
 }
 
-Widget avatar(String displayName, String colorHex, {double radius = 19}) {
+/// Avatar everywhere: renders the equipped vector look when [config] is
+/// present, otherwise the legacy initial-on-colour disc (bots, old
+/// payloads). Same outer size either way — no layout shift.
+Widget avatar(String displayName, String colorHex,
+    {double radius = 19, AvatarConfig? config}) {
+  if (config != null) {
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            hexColor(colorHex),
+            hexColor(colorHex).withValues(alpha: 0.45)
+          ],
+        ),
+      ),
+      child: AvatarView(config: config, size: radius * 2),
+    );
+  }
   final initial =
       displayName.trim().isEmpty ? '?' : displayName.trim()[0].toUpperCase();
   final color = hexColor(colorHex);

@@ -320,7 +320,8 @@ Server → client: `WELCOME {user, online}`, `PRESENCE {online}`, `LOBBY {rooms}
 `ROOM_UPDATE {room}` (full authoritative state after every change),
 `CHAT {code, from, text}`, `FEED_POST {post}`, `ERROR {message}`, `PONG`.
 
-REST: `POST /api/auth/register|login`, `GET|PUT /api/me`, `GET /api/games`,
+REST: `POST /api/auth/register|login`, `GET|PUT /api/me`, `PUT /api/me/avatar`,
+`GET /api/wardrobe`, `POST /api/wardrobe/buy`, `GET /api/games`,
 `GET /api/rooms`, `GET|POST /api/feed`, `POST /api/feed/{id}/like`,
 `GET|POST /api/feed/{id}/comments`, `GET /api/friends`,
 `POST /api/friends/request`, `POST /api/friends/{id}/accept`,
@@ -328,6 +329,53 @@ REST: `POST /api/auth/register|login`, `GET|PUT /api/me`, `GET /api/games`,
 Auth: `Authorization: Bearer <JWT>` (BCrypt passwords, 7-day HMAC JWT).
 
 Scoring: win = **+100 pts**, playing = **+10 pts**; result auto-posts to the feed.
+
+---
+
+## Avatars, wardrobe & coins 🎨🪙
+
+Every player has a **code-drawn vector avatar** (Flutter `CustomPainter`, no
+image assets) built from one catalogue item per category: skin tone, hair
+style + colour, eyes, mouth, outfit + colour, accessory (glasses, cap,
+headphones, crown…) and backdrop. Build yours from **Profile → 🎨 Avatar**
+(live preview, category tabs, tap a locked item to try it on and buy it);
+the look renders everywhere the old initial disc did — friends, room seats
+and chips, leaderboard, DMs, profile sheets, game-end overlay. Bots keep
+the initial fallback.
+
+**Coins** are the wardrobe currency (no real money). Exact economy
+(`service/Coins.java`):
+
+| Event | Coins |
+|---|---|
+| Win a match (each joint winner) | **+50 🪙** |
+| Draw (every human) | **+25 🪙** |
+| Played, didn't win (incl. bot won) | **+10 🪙** |
+| Starter grant, once per account | **+200 🪙** |
+
+Points (leaderboard) are separate and unchanged (+100/+10). Bots earn
+nothing. The **shop** (Profile → 🛍️) previews any item on your avatar
+before buying; balance shows as a 🪙 pill in profile, builder and shop,
+and refreshes after a match.
+
+**Server-authoritative:** the catalogue and prices live only in
+`service/AvatarCatalogue.java` (72 items: 41 free — skin tones always
+free — and 31 premium at 60–300 🪙). `GET /api/wardrobe` serves items +
+owned ids + balance; `POST /api/wardrobe/buy` checks balance/ownership
+inside a lock + transaction (double-buys return `alreadyOwned`, never
+double-charge; the `owned_items` unique constraint backs this up);
+`PUT /api/me/avatar` validates every equipped item against owned+free
+and rejects unowned premium items, unknown keys and wrong-category ids.
+The config is stored as JSON on the user row and rides along in every
+user/seat payload (no extra queries); seat avatars are a snapshot taken
+at join/rejoin.
+
+**Migration:** new accounts start with the 200 🪙 grant and a default
+look. Existing accounts get the default look derived from their legacy
+avatar colour (backdrop = that colour, outfit = a contrasting candy)
+and claim the same 200 🪙 lazily on first profile/shop/match access —
+idempotent via a `starterGrantClaimed` flag. New columns/tables are
+created by Hibernate `ddl-auto=update` (Neon included); no manual SQL.
 
 ---
 
@@ -342,6 +390,7 @@ boardverse/
 │   ├── game/            GamePlugin SPI · GameRegistry · StateUtil
 │   │   └── impl/        ConnectFour · SnakesAndLadders · Ludo · TicTacToe
 │   ├── service/         RoomService (engine) · SocialService · AuthService
+│   │                    AvatarCatalogue · WardrobeService · Coins
 │   ├── ws/              WebSocket handler + presence
 │   ├── web/             REST controller
 │   ├── domain/ repo/    JPA entities + Spring Data repositories
@@ -368,5 +417,5 @@ boardverse/
   or vs-bot. The engine already supports adding a queue service beside `RoomService`.
 - **Disconnects:** seats persist mid-game so players can rejoin; there's no turn timer
   or auto-forfeit yet.
-- Push notifications, avatar image uploads, and iOS/Android store builds
+- Push notifications, avatar image uploads (vector builder shipped — see above), and iOS/Android store builds
   (`flutter build apk` / Xcode archive) are straightforward follow-ups.

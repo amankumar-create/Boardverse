@@ -20,9 +20,20 @@ public final class Dtos {
         m.put("displayName", u.getDisplayName());
         m.put("bio", u.getBio());
         m.put("avatarColor", u.getAvatarColor());
+        // Avatar config rides along wherever avatarColor used to: friends,
+        // leaderboard, feed, DM, profile. It is a column on the user row,
+        // so this adds no queries (no N+1).
+        m.put("avatar", AvatarCatalogue.parse(u.getAvatarConfig(), u.getAvatarColor()));
         m.put("points", u.getPoints());
         m.put("wins", u.getWins());
         m.put("gamesPlayed", u.getGamesPlayed());
+        return m;
+    }
+
+    /** Own-profile shape: public fields + coin balance (never shown for others). */
+    public static Map<String, Object> userWithCoins(User u) {
+        Map<String, Object> m = user(u);
+        m.put("coins", u.getCoins());
         return m;
     }
 

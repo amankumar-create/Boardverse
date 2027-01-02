@@ -19,7 +19,15 @@ import java.util.concurrent.*;
 @Service
 public class RoomService {
 
-    public record Seat(String id, String displayName, boolean bot, String avatarColor) {}
+    /** avatar = config snapshot at join (null for bots -> initial fallback). */
+    public record Seat(String id, String displayName, boolean bot, String avatarColor,
+                       Map<String, String> avatar) {
+        static Seat of(User u) {
+            return new Seat(String.valueOf(u.getId()), u.getDisplayName(), false,
+                    u.getAvatarColor(),
+                    AvatarCatalogue.parse(u.getAvatarConfig(), u.getAvatarColor()));
+        }
+    }
 
     public static class Room {
         final String code;
@@ -93,12 +101,12 @@ public class RoomService {
                 Math.min(plugin.maxPlayers(), roomSize <= 0 ? plugin.minPlayers() : roomSize));
         Room room = new Room(newCode(), gameId, String.valueOf(host.getId()), capacity);
         room.options = options == null ? Map.of() : options;
-        room.seats.add(new Seat(String.valueOf(host.getId()), host.getDisplayName(), false, host.getAvatarColor()));
+        room.seats.add(Seat.of(host));
         if (vsBot) {
             int bots = capacity - 1;
             for (int i = 0; i < bots; i++) {
                 room.seats.add(new Seat("bot-" + room.code + "-" + i,
-                        bots == 1 ? "BoardBot 🤖" : "BoardBot " + (i + 1) + " 🤖", true, "#9AA58A"));
+                        bots == 1 ? "BoardBot 🤖" : "BoardBot " + (i + 1) + " 🤖", true, "#9AA58A", null));
             }
         }
         rooms.put(room.code, room);
@@ -110,7 +118,13 @@ public class RoomService {
     public synchronized Room joinRoom(User user, String code) {
         Room room = requireRoom(code);
         String uid = String.valueOf(user.getId());
-        if (room.seats.stream().anyMatch(s -> s.id().equals(uid))) {
+        int existingSeat = -1;
+        for (int i = 0; i < room.seats.size(); i++) {
+            if (room.seats.get(i).id().equals(uid)) existingSeat = i;
+        }
+        if (existingSeat >= 0) {
+            // Refresh identity snapshot (name/avatar may have changed).
+            room.seats.set(existingSeat, Seat.of(user));
             if ("PLAYING".equals(room.status) && room.state != null) {
                 synchronized (room) {
                     if (registry.require(room.gameId).onPlayerRejoined(room.state, uid)) {
@@ -126,7 +140,7 @@ public class RoomService {
         if (room.seats.size() >= room.capacity) {
             throw new IllegalArgumentException("Room is full");
         }
-        room.seats.add(new Seat(uid, user.getDisplayName(), false, user.getAvatarColor()));
+        room.seats.add(Seat.of(user));
         broadcastRoom(room);
         broadcastLobby();
         return room;
@@ -401,11 +415,17 @@ public class RoomService {
         view.put("status", room.status);
         view.put("minPlayers", plugin.minPlayers());
         view.put("maxPlayers", room.capacity);
-        view.put("seats", room.seats.stream().map(s -> Map.of(
-                "id", s.id(), "displayName", s.displayName(), "bot", s.bot(),
-                "avatarColor", s.avatarColor(),
-                "wins", s.bot() ? 0 : social.winsOf(s.id()),
-                "online", s.bot() || presence.isOnline(s.id()))).toList());
+        view.put("seats", room.seats.stream().map(s -> {
+            Map<String, Object> seat = new LinkedHashMap<>();
+            seat.put("id", s.id());
+            seat.put("displayName", s.displayName());
+            seat.put("bot", s.bot());
+            seat.put("avatarColor", s.avatarColor());
+            if (s.avatar() != null) seat.put("avatar", s.avatar());
+            seat.put("wins", s.bot() ? 0 : social.winsOf(s.id()));
+            seat.put("online", s.bot() || presence.isOnline(s.id()));
+            return seat;
+        }).toList());
         view.put("state", registry.require(room.gameId).publicState(room.state, viewerId));
         view.put("rematchRequestedBy", room.rematchRequestedBy);
         view.put("rematchDeclinedBy", room.rematchDeclinedBy);

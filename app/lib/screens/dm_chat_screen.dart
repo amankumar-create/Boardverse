@@ -102,7 +102,8 @@ class _DmChatScreenState extends State<DmChatScreen> {
           onTap: () => openProfile(context, other.id),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Stack(children: [
-              avatar(other.displayName, other.avatarColor, radius: 17),
+              avatar(other.displayName, other.avatarColor,
+                  radius: 17, config: other.avatar),
               Positioned(
                 right: 0,
                 bottom: 0,
@@ -160,7 +161,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
                           child:
                               Column(mainAxisSize: MainAxisSize.min, children: [
                             avatar(other.displayName, other.avatarColor,
-                                radius: 30),
+                                radius: 30, config: other.avatar),
                             const SizedBox(height: 12),
                             const Text('👋', style: TextStyle(fontSize: 30)),
                             const SizedBox(height: 4),
@@ -188,6 +189,7 @@ class _DmChatScreenState extends State<DmChatScreen> {
                               at: m.at,
                               fromName: other.displayName,
                               avatarColor: other.avatarColor,
+                              avatarConfig: other.avatar,
                               onAvatarTap: () => openProfile(context, other.id),
                             );
                           },

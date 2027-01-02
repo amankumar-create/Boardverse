@@ -175,7 +175,7 @@ public class SocialService {
         if (avatarColor != null && avatarColor.matches("#[0-9a-fA-F]{6}")) {
             me.setAvatarColor(avatarColor);
         }
-        return Dtos.user(users.save(me));
+        return Dtos.userWithCoins(users.save(me));
     }
 
     /**
@@ -222,6 +222,10 @@ public class SocialService {
      * Called once when a match finishes: updates stats for every human player
      * and auto-posts the result to the feed from the winner (or first human on a draw).
      * Returns the feed post DTO, or null if no humans played.
+     *
+     * Coins (see Coins): each winner +50, a draw pays every human +25,
+     * any other human who played +10. A bot winner is not a draw: humans
+     * still get the +10 play reward. Points keep +100/+10 as before.
      */
     @Transactional
     public Map<String, Object> recordMatchResult(String gameName, List<String> humanPlayerIds,
@@ -241,6 +245,9 @@ public class SocialService {
             if (u == null) continue;
             boolean won = winnerIds.contains(pid);
             u.recordMatch(won, won ? 100 : 10);
+            u.claimStarterGrant(Coins.STARTER_GRANT); // lazy, idempotent
+            u.addCoins(won ? Coins.WIN
+                    : winnerIds.isEmpty() ? Coins.DRAW : Coins.PLAY);
             users.save(u);
             if (won) {
                 if (poster == null) poster = u;

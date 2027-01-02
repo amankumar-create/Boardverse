@@ -209,7 +209,8 @@ class _RoomCard extends StatelessWidget {
                   const SizedBox(height: 5),
                   if (host != null)
                     Row(children: [
-                      avatar(host.displayName, host.avatarColor, radius: 9),
+                      avatar(host.displayName, host.avatarColor,
+                          radius: 9, config: host.avatar),
                       const SizedBox(width: 6),
                       Flexible(
                         child: Text(host.displayName,
@@ -224,7 +225,8 @@ class _RoomCard extends StatelessWidget {
                   // Seated players as mini avatars, empty seats as dots.
                   Wrap(spacing: 5, runSpacing: 5, children: [
                     for (final seat in room.seats)
-                      avatar(seat.displayName, seat.avatarColor, radius: 10),
+                      avatar(seat.displayName, seat.avatarColor,
+                          radius: 10, config: seat.avatar),
                     for (var i = room.seats.length; i < room.maxPlayers; i++)
                       Container(
                         width: 24,

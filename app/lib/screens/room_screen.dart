@@ -405,7 +405,7 @@ class _RoomScreenState extends State<RoomScreen> {
                       children: [
                         for (final seat in seats)
                           _endSeat(seat, winners.contains(seat.id),
-                              standings[seat.id]),
+                              standings[seat.id], winners.isEmpty),
                       ],
                     ),
                     const SizedBox(height: 18),
@@ -485,9 +485,10 @@ class _RoomScreenState extends State<RoomScreen> {
   }
 
   /// One player in the end card: crown + lime ring for winners,
-  /// points earned this match (+100 winner / +10 other humans,
-  /// mirroring the backend reward; bots earn none) and career wins.
-  Widget _endSeat(Seat seat, bool won, int? punchlineScore) {
+  /// points + coins earned this match (mirroring the backend reward:
+  /// +100⭐/+50🪙 winner, +25🪙 draw, +10⭐/+10🪙 other humans;
+  /// bots earn none) and career wins.
+  Widget _endSeat(Seat seat, bool won, int? punchlineScore, bool draw) {
     return SizedBox(
       width: 74,
       child: Column(
@@ -511,7 +512,8 @@ class _RoomScreenState extends State<RoomScreen> {
                         ]
                       : null,
                 ),
-                child: avatar(seat.displayName, seat.avatarColor, radius: 26),
+                child: avatar(seat.displayName, seat.avatarColor,
+                    radius: 26, config: seat.avatar),
               ),
               if (won)
                 const Positioned(
@@ -534,7 +536,14 @@ class _RoomScreenState extends State<RoomScreen> {
                     fontSize: 12,
                     fontWeight: FontWeight.w900,
                     color: context.pal.fg(pink))),
-          Text(seat.bot ? '🤖' : (won ? '+100 ⭐' : '+10 ⭐'),
+          Text(
+              seat.bot
+                  ? '🤖'
+                  : won
+                      ? '+100 ⭐ · +50 🪙'
+                      : draw
+                          ? '+10 ⭐ · +25 🪙'
+                          : '+10 ⭐ · +10 🪙',
               style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w900,
@@ -742,7 +751,8 @@ class _RoomScreenState extends State<RoomScreen> {
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Row(mainAxisSize: MainAxisSize.min, children: [
-                avatar(seat.displayName, seat.avatarColor, radius: 10),
+                avatar(seat.displayName, seat.avatarColor,
+                    radius: 10, config: seat.avatar),
                 const SizedBox(width: 3),
                 Container(
                     width: 8,
@@ -882,6 +892,7 @@ class _RoomScreenState extends State<RoomScreen> {
                             at: m.at,
                             fromName: m.fromName,
                             avatarColor: m.avatarColor,
+                            avatarConfig: m.avatar,
                             onAvatarTap: m.fromId == null
                                 ? null
                                 : () => openProfile(context, m.fromId!),
@@ -1176,7 +1187,8 @@ class _WaitingLobbyState extends State<_WaitingLobby>
                         blurRadius: 18),
                   ],
                 ),
-                child: avatar(seat.displayName, seat.avatarColor, radius: 30),
+                child: avatar(seat.displayName, seat.avatarColor,
+                    radius: 30, config: seat.avatar),
               ),
               if (isHost)
                 Positioned(

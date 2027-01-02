@@ -4,6 +4,82 @@
 
 typedef Json = Map<String, dynamic>;
 
+/// One catalogue item id per category (skin, hair, hairColor, eyes,
+/// mouth, outfit, outfitColor, accessory, background). Ids are defined
+/// server-side (AvatarCatalogue); the client only mirrors them to render.
+class AvatarConfig {
+  final Map<String, String> items;
+  const AvatarConfig(this.items);
+
+  static const categories = [
+    'skin',
+    'hair',
+    'hairColor',
+    'eyes',
+    'mouth',
+    'outfit',
+    'outfitColor',
+    'accessory',
+    'background',
+  ];
+
+  static const defaults = AvatarConfig({
+    'skin': 'skin-3',
+    'hair': 'hair-crop',
+    'hairColor': 'haircolor-black',
+    'eyes': 'eyes-round',
+    'mouth': 'mouth-smile',
+    'outfit': 'outfit-tee',
+    'outfitColor': 'outfitcolor-violet',
+    'accessory': 'acc-none',
+    'background': 'bg-lime',
+  });
+
+  factory AvatarConfig.fromJson(dynamic j) {
+    if (j is! Map) return defaults;
+    return AvatarConfig({
+      for (final c in categories)
+        c: j[c] is String ? j[c] as String : defaults.items[c]!,
+    });
+  }
+
+  String operator [](String category) =>
+      items[category] ?? defaults.items[category]!;
+
+  AvatarConfig withItem(String category, String itemId) =>
+      AvatarConfig({...items, category: itemId});
+
+  Json toJson() => {...items};
+
+  @override
+  bool operator ==(Object other) =>
+      other is AvatarConfig && categories.every((c) => this[c] == other[c]);
+
+  @override
+  int get hashCode => Object.hashAll(categories.map((c) => this[c]));
+}
+
+/// A wardrobe catalogue item as priced by the server. The client never
+/// invents prices: [price] always comes from GET /api/wardrobe.
+class WardrobeItem {
+  final String id;
+  final String category;
+  final String name;
+  final String icon;
+  final int price;
+  final String? swatch;
+
+  WardrobeItem.fromJson(Json j)
+      : id = j['id'] as String,
+        category = j['category'] as String,
+        name = j['name'] as String? ?? '',
+        icon = j['icon'] as String? ?? '✨',
+        price = (j['price'] as num?)?.toInt() ?? 0,
+        swatch = j['swatch'] as String?;
+
+  bool get free => price == 0;
+}
+
 class User {
   final String id;
   final String username;
@@ -14,6 +90,12 @@ class User {
   final int wins;
   final int gamesPlayed;
 
+  /// Coin balance; only present on own-profile payloads, 0 otherwise.
+  final int coins;
+
+  /// Equipped avatar look; null on legacy payloads (initial fallback).
+  final AvatarConfig? avatar;
+
   User.fromJson(Json j)
       : id = '${j['id']}',
         username = j['username'] as String? ?? '',
@@ -22,7 +104,10 @@ class User {
         avatarColor = j['avatarColor'] as String? ?? '#B4FF39',
         points = (j['points'] as num?)?.toInt() ?? 0,
         wins = (j['wins'] as num?)?.toInt() ?? 0,
-        gamesPlayed = (j['gamesPlayed'] as num?)?.toInt() ?? 0;
+        gamesPlayed = (j['gamesPlayed'] as num?)?.toInt() ?? 0,
+        coins = (j['coins'] as num?)?.toInt() ?? 0,
+        avatar =
+            j['avatar'] == null ? null : AvatarConfig.fromJson(j['avatar']);
 
   Json toJson() => {
         'id': id,
@@ -33,6 +118,8 @@ class User {
         'points': points,
         'wins': wins,
         'gamesPlayed': gamesPlayed,
+        'coins': coins,
+        if (avatar != null) 'avatar': avatar!.toJson(),
       };
 }
 
@@ -63,13 +150,18 @@ class Seat {
   /// Career wins (game-end overlay); 0 for bots / older payloads.
   final int wins;
 
+  /// Equipped avatar look; null for bots (initial fallback).
+  final AvatarConfig? avatar;
+
   Seat.fromJson(Json j)
       : id = '${j['id']}',
         displayName = j['displayName'] as String? ?? '',
         bot = j['bot'] == true,
         online = j['online'] == true,
         avatarColor = j['avatarColor'] as String? ?? '#B4FF39',
-        wins = (j['wins'] as num?)?.toInt() ?? 0;
+        wins = (j['wins'] as num?)?.toInt() ?? 0,
+        avatar =
+            j['avatar'] == null ? null : AvatarConfig.fromJson(j['avatar']);
 }
 
 class Room {
@@ -125,7 +217,9 @@ class Room {
             'displayName': s.displayName,
             'bot': s.bot,
             'online': s.online,
-            'avatarColor': s.avatarColor
+            'avatarColor': s.avatarColor,
+            'wins': s.wins,
+            if (s.avatar != null) 'avatar': s.avatar!.toJson(),
           }
       ],
       'state': newState,
@@ -184,11 +278,13 @@ class ChatMessage {
   final String text;
   final String? fromId;
   final String avatarColor;
+  final AvatarConfig? avatar;
   DateTime at;
   bool pending; // optimistic own message awaiting server echo
   ChatMessage(this.fromName, this.text,
       {this.fromId,
       this.avatarColor = '#B4FF39',
+      this.avatar,
       DateTime? at,
       this.pending = false})
       : at = at ?? DateTime.now();

@@ -224,7 +224,8 @@ class _ReversiBoardState extends State<_ReversiBoard>
       ),
       child: Row(children: [
         if (seatInfo != null)
-          avatar(seatInfo.displayName, seatInfo.avatarColor, radius: 13),
+          avatar(seatInfo.displayName, seatInfo.avatarColor,
+              radius: 13, config: seatInfo.avatar),
         const SizedBox(width: 7),
         Expanded(
           child: Text(

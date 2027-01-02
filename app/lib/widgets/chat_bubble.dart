@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models.dart';
 import '../theme.dart';
 
 String chatTime(DateTime t) {
@@ -19,6 +20,7 @@ class ChatBubble extends StatelessWidget {
   final DateTime at;
   final String fromName;
   final String avatarColor;
+  final AvatarConfig? avatarConfig;
 
   /// Tapping the sender avatar (e.g. open their profile); null = inert.
   final VoidCallback? onAvatarTap;
@@ -32,6 +34,7 @@ class ChatBubble extends StatelessWidget {
     this.pending = false,
     this.fromName = '',
     this.avatarColor = '#B4FF39',
+    this.avatarConfig,
     this.onAvatarTap,
   });
 
@@ -86,7 +89,8 @@ class ChatBubble extends StatelessWidget {
               InkWell(
                 onTap: onAvatarTap,
                 customBorder: const CircleBorder(),
-                child: avatar(fromName, avatarColor, radius: 15),
+                child: avatar(fromName, avatarColor,
+                    radius: 15, config: avatarConfig),
               ),
             const SizedBox(width: 8),
           ],

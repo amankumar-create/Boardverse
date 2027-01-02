@@ -86,8 +86,8 @@ void main() {
     expect(find.byKey(const ValueKey('game-end-overlay')), findsOneWidget);
     expect(find.text('You won 🏆'), findsOneWidget);
     expect(find.text('👑'), findsOneWidget);
-    expect(find.text('+100 ⭐'), findsOneWidget);
-    expect(find.text('+10 ⭐'), findsOneWidget);
+    expect(find.text('+100 ⭐ · +50 🪙'), findsOneWidget);
+    expect(find.text('+10 ⭐ · +10 🪙'), findsOneWidget);
     expect(find.text('7 wins'), findsOneWidget);
     expect(find.text('3 wins'), findsOneWidget);
     expect(find.text('🔁 Rematch'), findsOneWidget);
@@ -221,7 +221,7 @@ void main() {
     })));
     await settle(tester);
     expect(find.text('Draw 🤝'), findsOneWidget);
-    expect(find.text('+10 ⭐'), findsNWidgets(2));
+    expect(find.text('+10 ⭐ · +25 🪙'), findsNWidgets(2)); // draw coins
     expect(find.text('👑'), findsNothing);
 
     await tester.pumpWidget(app(finished(state: {
@@ -236,7 +236,7 @@ void main() {
     await settle(tester);
     expect(find.text('You & Priya won 🏆'), findsOneWidget);
     expect(find.text('👑'), findsNWidgets(2));
-    expect(find.text('+100 ⭐'), findsNWidgets(2));
+    expect(find.text('+100 ⭐ · +50 🪙'), findsNWidgets(2)); // joint winners
   });
 
   testWidgets('punchline: overlay sorted by standings, ✕ reveals FINAL',
